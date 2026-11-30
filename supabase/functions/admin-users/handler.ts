@@ -10,7 +10,7 @@ export interface UserService {
   recover(email: string, redirect: string): Promise<void>;
   delete(id: string): Promise<void>;
 }
-const origin = "https://ryan20014737472.github.io";
+const origin = "https://ghostnomzer.github.io";
 const activation = `${origin}/Blog-acrux-/admin/ativar-conta/`;
 const roles: Role[] = ["admin", "editor", "visitor"];
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

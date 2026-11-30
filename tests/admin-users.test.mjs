@@ -46,7 +46,7 @@ test("duplicate invitations never change existing permissions or send email", as
 test("invite uses fixed activation destination and assigns requested role", async () => {
   const { send, calls } = setup({ users: async () => [], profiles: async () => [{ id, role: "visitor", display_name: null, updated_at: "v1" }] });
   assert.equal((await send({ action: "invite", email: " NEW@example.test ", role: "editor", redirectTo: "https://evil.test" })).status, 200);
-  assert.deepEqual(calls[0], ["invite", "new@example.test", "https://ryan20014737472.github.io/Blog-acrux-/admin/ativar-conta/"]);
+  assert.deepEqual(calls[0], ["invite", "new@example.test", "https://ghostnomzer.github.io/Blog-acrux-/admin/ativar-conta/"]);
   assert.deepEqual(calls[1], ["update", id, "v1", "editor", null]);
 });
 test("partial invite completion is reported accurately", async () => {

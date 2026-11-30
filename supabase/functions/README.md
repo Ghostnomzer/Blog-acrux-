@@ -13,7 +13,7 @@ Segredos padrões do ambiente Supabase: `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
 `SUPABASE_SERVICE_ROLE_KEY`. Nenhum novo segredo vai ao frontend.
 
 Em Authentication → URL Configuration, autorize exatamente:
-`https://ryan20014737472.github.io/Blog-acrux-/admin/ativar-conta/`.
+`https://ghostnomzer.github.io/Blog-acrux-/admin/ativar-conta/`.
 O template de convite deve usar `{{ .ConfirmationURL }}` para respeitar o destino.
 Configure SMTP e limites de envio antes de convidar muitas pessoas.
 
