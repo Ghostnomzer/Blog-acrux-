@@ -44,7 +44,7 @@ export function AdminSection({ section }: AdminSectionProps) {
 function AdminSectionContent({ section, session }: AdminSectionProps & { session: AdminSession }) {
   const router = useRouter();
   const content = copy[section] ?? { title: "Área administrativa", description: "Seção em preparação." };
-  const canAccess = !["usuarios", "sobre"].includes(section) || session.role === "admin";
+  const canAccess = section !== "usuarios" || session.role === "admin";
 
   useEffect(() => {
     if (!canAccess) {

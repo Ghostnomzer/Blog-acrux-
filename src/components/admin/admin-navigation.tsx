@@ -24,7 +24,7 @@ export function AdminNavigation({ busy, signingOut = busy, onSignOut, role, noti
   const menuId = useId();
   const currentHref = section ? `/admin/${section}` : "/admin";
   const navigation = adminNavigation.filter((item) =>
-    (role === "admin" || (item.label !== "Usuários" && item.label !== "Sobre")) &&
+    (role === "admin" || item.href !== "/admin/usuarios") &&
     (item.label !== "Notificações" || canViewNotifications));
   const currentLabel = navigation.find((item) => item.href === currentHref)?.label ?? "Painel";
 

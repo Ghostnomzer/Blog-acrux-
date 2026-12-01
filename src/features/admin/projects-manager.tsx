@@ -39,7 +39,8 @@ export function ProjectsManager({ session }: { session: AdminSession }) {
   const [attempt, setAttempt] = useState(0);
   const mounted = useRef(false);
   const lock = useRef(false);
-  const canManage = session.role === "admin";
+  const canManage = session.role === "admin" || session.role === "editor";
+  const canDelete = session.role === "admin";
   const busy = saving || relationsBusy;
   const dirty = canManage && (file !== null || JSON.stringify(draft) !== baseline);
   useAdminDraftProtection({ dirty, busy, discardDescription: "As alterações deste projeto serão descartadas." });
@@ -125,7 +126,7 @@ export function ProjectsManager({ session }: { session: AdminSession }) {
     finally { lock.current = false; if (mounted.current) setSaving(false); }
   }
   async function remove() {
-    if (!selected || !canManage || busy || lock.current) return;
+    if (!selected || !canDelete || busy || lock.current) return;
     if (!await confirm({ title: `Excluir o projeto “${selected.title}”?`, description: "Os vínculos com integrantes serão removidos. Os integrantes, álbuns e arquivos de imagem serão preservados. Esta exclusão não pode ser desfeita.", confirmLabel: "Excluir projeto", tone: "danger" })) return;
     lock.current = true; setSaving(true); setError(""); setMessage("");
     try {
@@ -158,9 +159,9 @@ export function ProjectsManager({ session }: { session: AdminSession }) {
       </aside>
       <div ref={editorRef} role="region" tabIndex={-1} aria-label="Editor de projeto" className="grid min-w-0 scroll-mt-28 content-start gap-6 outline-none">
         {canManage || selected ? <button className="button-secondary w-full xl:hidden" type="button" onClick={() => focusAdminEditor(listRef.current)}>↑ Voltar à lista de projetos</button> : null}
-        {canManage || selected ? <><ProjectForm draft={draft} original={selected} seasons={seasons} disabled={busy || loading || !!loadError} readOnly={!canManage} onChange={change} onTitleChange={(title) => change({ ...draft, title, slug: !selected && draft.slug === slugify(draft.title) ? slugify(title) : draft.slug })} onFile={chooseFile} onRemovePhoto={() => { setFile(null); change({ ...draft, coverPath: null }); }} onSubmit={save} onDelete={() => void remove()} error={error} message={message}>
+        {canManage || selected ? <><ProjectForm draft={draft} original={selected} seasons={seasons} disabled={busy || loading || !!loadError} readOnly={!canManage} onChange={change} onTitleChange={(title) => change({ ...draft, title, slug: !selected && draft.slug === slugify(draft.title) ? slugify(title) : draft.slug })} onFile={chooseFile} onRemovePhoto={() => { setFile(null); change({ ...draft, coverPath: null }); }} onSubmit={save} onDelete={canDelete ? () => void remove() : undefined} error={error} message={message}>
           {preview ? <Image src={preview} alt={`Foto do projeto ${draft.title || "em edição"}`} width={800} height={600} unoptimized className="mt-4 max-h-72 w-full rounded-xl bg-acrux-navy object-contain" /> : null}
-        </ProjectForm>{selected ? <ProjectRelations projectId={selected.id} canManage={canManage} disabled={saving} onBusyChange={setRelationsBusy} key={selected.id} /> : <p className="text-sm text-acrux-muted">Salve o projeto para vincular os integrantes responsáveis.</p>}</> : null}
+        </ProjectForm>{selected ? <ProjectRelations projectId={selected.id} canManage={canManage} canUnlink={canDelete} disabled={saving} onBusyChange={setRelationsBusy} key={selected.id} /> : <p className="text-sm text-acrux-muted">Salve o projeto para vincular os integrantes responsáveis.</p>}</> : null}
       </div>
     </div>
   </AdminWorkspace>;

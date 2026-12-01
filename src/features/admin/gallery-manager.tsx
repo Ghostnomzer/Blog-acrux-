@@ -58,7 +58,7 @@ function numericOrder(value: string) {
 
 interface ImageEditorProps {
   image: GalleryImageRow;
-  isAdmin: boolean;
+  canDelete: boolean;
   locked: boolean;
   onDeleted: (image: GalleryImageRow, warning: string | null) => Promise<void>;
   onStateChange: (imageId: string, state: { busy: boolean; dirty: boolean } | null) => void;
@@ -66,7 +66,7 @@ interface ImageEditorProps {
   publicUrl: string;
 }
 
-function GalleryImageEditor({ image, isAdmin, locked, onDeleted, onStateChange, onUpdated, publicUrl }: ImageEditorProps) {
+function GalleryImageEditor({ image, canDelete, locked, onDeleted, onStateChange, onUpdated, publicUrl }: ImageEditorProps) {
   const confirm = useAdminConfirm();
   const [altText, setAltText] = useState(image.alt_text);
   const [caption, setCaption] = useState(image.caption ?? "");
@@ -118,7 +118,7 @@ function GalleryImageEditor({ image, isAdmin, locked, onDeleted, onStateChange, 
   }
 
   async function deleteImage() {
-    if (!isAdmin || isSaving || locked || !await confirm({ title: "Excluir imagem?", description: "A imagem será removida do álbum e o arquivo será excluído do acervo. Esta ação não pode ser desfeita.", confirmLabel: "Excluir imagem", tone: "danger" })) return;
+    if (!canDelete || isSaving || locked || !await confirm({ title: "Excluir imagem?", description: "A imagem será removida do álbum e o arquivo será excluído do acervo. Esta ação não pode ser desfeita.", confirmLabel: "Excluir imagem", tone: "danger" })) return;
     const supabase = createSupabaseBrowserClient();
     if (!supabase) return;
 
@@ -149,7 +149,7 @@ function GalleryImageEditor({ image, isAdmin, locked, onDeleted, onStateChange, 
         <fieldset className="contents" disabled={isSaving || locked}>
         <label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor={`image-alt-${image.id}`}>Texto alternativo<input className="admin-input" id={`image-alt-${image.id}`} onChange={(event) => setAltText(event.target.value)} required value={altText} /></label>
         <label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor={`image-caption-${image.id}`}>Legenda<input className="admin-input" id={`image-caption-${image.id}`} onChange={(event) => setCaption(event.target.value)} value={caption} /></label>
-        <div className="flex flex-wrap items-end gap-3"><label className="grid min-w-0 w-full gap-2 text-sm font-bold text-white sm:max-w-34" htmlFor={`image-order-${image.id}`}>Ordem<input className="admin-input" id={`image-order-${image.id}`} inputMode="numeric" min="0" onChange={(event) => setDisplayOrder(event.target.value)} type="number" value={displayOrder} /></label><button className="button-secondary min-h-11 w-full px-4 sm:w-auto" disabled={isSaving} type="submit">Salvar</button>{isAdmin ? <button className="min-h-11 w-full rounded-full border border-red-200/20 px-4 text-sm sm:w-auto font-bold text-red-100" disabled={isSaving} onClick={deleteImage} type="button">Excluir</button> : null}</div>
+        <div className="flex flex-wrap items-end gap-3"><label className="grid min-w-0 w-full gap-2 text-sm font-bold text-white sm:max-w-34" htmlFor={`image-order-${image.id}`}>Ordem<input className="admin-input" id={`image-order-${image.id}`} inputMode="numeric" min="0" onChange={(event) => setDisplayOrder(event.target.value)} type="number" value={displayOrder} /></label><button className="button-secondary min-h-11 w-full px-4 sm:w-auto" disabled={isSaving} type="submit">Salvar</button>{canDelete ? <button className="min-h-11 w-full rounded-full border border-red-200/20 px-4 text-sm sm:w-auto font-bold text-red-100" disabled={isSaving} onClick={deleteImage} type="button">Excluir</button> : null}</div>
         </fieldset>
         {error ? <p className="text-sm leading-6 text-red-100" role="alert">{error}</p> : null}
       </form>
@@ -183,10 +183,11 @@ export function GalleryManager({ session }: GalleryManagerProps) {
   const selectedGalleryId = useRef<string | null>(null);
   selectedGalleryId.current = draft.id;
 
-  const isAdmin = session.role === "admin";
+  const canManage = session.role === "admin" || session.role === "editor";
+  const canDelete = session.role === "admin";
   const isBusy = isSaving || isImageLoading || Object.values(imageStates).some((state) => state.busy);
   const originalGallery = galleries.find((gallery) => gallery.id === draft.id);
-  const isDirty = (isAdmin && JSON.stringify(draft) !== JSON.stringify(originalGallery ? toDraft(originalGallery) : emptyDraft))
+  const isDirty = (canManage && JSON.stringify(draft) !== JSON.stringify(originalGallery ? toDraft(originalGallery) : emptyDraft))
     || Object.values(imageStates).some((state) => state.dirty)
     || Boolean(imageAltText || imageCaption || imageOrder !== imageOrderBaseline);
   useAdminDraftProtection({ dirty: isDirty, busy: isBusy, discardDescription: "As alterações deste álbum e de suas imagens serão descartadas." });
@@ -308,7 +309,7 @@ export function GalleryManager({ session }: GalleryManagerProps) {
 
   async function saveGallery(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!isAdmin || isBusy) return;
+    if (!canManage || isBusy) return;
 
     const title = draft.title.trim();
     const slug = slugify(draft.slug);
@@ -391,7 +392,7 @@ export function GalleryManager({ session }: GalleryManagerProps) {
       if (insertError || !data) throw insertError ?? new Error("Não foi possível salvar a imagem.");
       imageSaved = true;
 
-      if (!draft.coverPath && isAdmin) {
+      if (!draft.coverPath && canManage) {
         const { data: updatedGallery, error: coverError } = await supabase
           .from("galleries")
           .update({ cover_path: path })
@@ -437,7 +438,7 @@ export function GalleryManager({ session }: GalleryManagerProps) {
   }
 
   async function deleteGallery() {
-    if (!draft.id || !isAdmin || isBusy || !await confirm({ title: `Excluir o álbum “${draft.title}”?`, description: "O álbum e seus registros de imagens serão removidos. Esta ação não pode ser desfeita.", confirmLabel: "Excluir álbum", tone: "danger" })) return;
+    if (!draft.id || !canDelete || isBusy || !await confirm({ title: `Excluir o álbum “${draft.title}”?`, description: "O álbum e seus registros de imagens serão removidos. Esta ação não pode ser desfeita.", confirmLabel: "Excluir álbum", tone: "danger" })) return;
     const supabase = createSupabaseBrowserClient();
     if (!supabase) return;
 
@@ -464,26 +465,26 @@ export function GalleryManager({ session }: GalleryManagerProps) {
 
   return (
     <AdminWorkspace
-      description="Crie álbuns, envie imagens com descrição acessível e publique a galeria no site. Editoras e editores podem organizar imagens de álbuns existentes."
+      description="Crie álbuns, envie imagens com descrição acessível e publique a galeria no site."
       section="galeria"
       session={session}
       title="Gerenciar galeria"
     >
       <div className="mt-8 grid min-w-0 gap-6 xl:grid-cols-[0.78fr_1.22fr]">
         <aside aria-label="Lista de álbuns" className="glass-panel min-w-0 h-fit scroll-mt-24 rounded-3xl p-4 sm:p-6" ref={listRef} tabIndex={-1}>
-          <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-lg font-bold text-white">Álbuns</p><p className="mt-1 text-sm text-acrux-muted">{galleries.length} registro(s)</p></div>{isAdmin ? <button className="button-secondary min-h-11 px-4" disabled={isBusy} onClick={() => void selectGallery(emptyDraft)} type="button">Novo</button> : null}</div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-lg font-bold text-white">Álbuns</p><p className="mt-1 text-sm text-acrux-muted">{galleries.length} registro(s)</p></div>{canManage ? <button className="button-secondary min-h-11 px-4" disabled={isBusy} onClick={() => void selectGallery(emptyDraft)} type="button">Novo</button> : null}</div>
           <div aria-label="Álbuns cadastrados" className="mt-5 grid min-w-0 gap-2 max-h-[36svh] overflow-y-auto overscroll-contain pr-1 xl:max-h-none xl:overflow-visible xl:pr-0" role="region" tabIndex={0}>{isLoading ? <p className="text-sm text-acrux-muted">Carregando álbuns…</p> : null}{!isLoading && galleries.length === 0 ? <p className="rounded-2xl border border-dashed border-cyan-200/16 p-4 text-sm leading-6 text-acrux-muted">Nenhum álbum cadastrado ainda.</p> : null}{galleries.map((gallery) => <button aria-current={draft.id === gallery.id ? "true" : undefined} className={draft.id === gallery.id ? "rounded-2xl border border-cyan-200/32 bg-cyan-300/9 p-4 text-left" : "rounded-2xl border border-white/8 bg-[#020817]/30 p-4 text-left transition-colors hover:border-cyan-200/22"} key={gallery.id} disabled={isBusy} onClick={() => void selectGallery(toDraft(gallery))} type="button"><div className="flex flex-wrap items-start justify-between gap-3"><p className="min-w-0 break-words font-bold text-white">{gallery.title}</p><span className="shrink-0 text-xs font-bold text-acrux-cyan-bright">{gallery.is_published ? "Público" : "Rascunho"}</span></div><p className="mt-2 break-words text-sm text-acrux-muted">{gallery.category || "Sem categoria"}</p></button>)}</div>
         </aside>
 
         <div aria-label="Editar álbum e imagens" className="grid min-w-0 scroll-mt-24 gap-6" ref={editorRef} tabIndex={-1}>
           <button className="flex min-h-11 w-fit items-center rounded-xl border border-white/12 px-4 text-sm font-bold text-acrux-cyan-bright xl:hidden" onClick={() => focusAdminEditor(listRef.current, 1280)} type="button">Voltar à lista</button>
-          {isAdmin ? <form className="glass-panel min-w-0 rounded-3xl p-4 sm:p-7" onSubmit={saveGallery}>
-            <fieldset className="contents" disabled={isBusy}><div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-lg font-bold text-white">{draft.id ? "Editar álbum" : "Novo álbum"}</p><p className="mt-1 text-sm text-acrux-muted">Salve o álbum antes de enviar imagens.</p></div>{draft.id ? <button className="min-h-11 rounded-full border border-red-200/20 px-4 py-2 text-sm font-bold text-red-100" disabled={isBusy} onClick={deleteGallery} type="button">Excluir</button> : null}</div>
+          {canManage ? <form className="glass-panel min-w-0 rounded-3xl p-4 sm:p-7" onSubmit={saveGallery}>
+            <fieldset className="contents" disabled={isBusy}><div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-lg font-bold text-white">{draft.id ? "Editar álbum" : "Novo álbum"}</p><p className="mt-1 text-sm text-acrux-muted">Salve o álbum antes de enviar imagens.</p></div>{draft.id && canDelete ? <button className="min-h-11 rounded-full border border-red-200/20 px-4 py-2 text-sm font-bold text-red-100" disabled={isBusy} onClick={deleteGallery} type="button">Excluir</button> : null}</div>
             <div className="mt-7 grid min-w-0 gap-5"><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="gallery-title">Título<input className="admin-input" id="gallery-title" onChange={(event) => updateTitle(event.target.value)} required value={draft.title} /></label><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="gallery-slug">Endereço do álbum<input className="admin-input" id="gallery-slug" onChange={(event) => setDraft((current) => ({ ...current, slug: slugify(event.target.value) }))} required value={draft.slug} /></label><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="gallery-category">Categoria<input className="admin-input" id="gallery-category" onChange={(event) => setDraft((current) => ({ ...current, category: event.target.value }))} placeholder="Ex.: competição, bastidores, projeto" value={draft.category} /></label><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="gallery-description">Descrição<textarea className="admin-input min-h-25 resize-y" id="gallery-description" onChange={(event) => setDraft((current) => ({ ...current, description: event.target.value }))} value={draft.description} /></label><div className="grid min-w-0 gap-3"><label className="flex min-h-12 items-center gap-3 rounded-xl border border-white/12 bg-[#020817]/45 px-4 text-sm font-bold text-white"><input checked={draft.isPublished} onChange={(event) => setDraft((current) => ({ ...current, isPublished: event.target.checked }))} type="checkbox" />Publicar álbum</label><label className={`flex min-h-12 items-center gap-3 rounded-xl border px-4 text-sm font-bold ${homeSlotAvailable ? "border-cyan-200/15 bg-cyan-300/5 text-white" : "border-white/8 bg-white/3 text-acrux-muted"}`}><input checked={draft.isHomeFeatured} disabled={!homeSlotAvailable} onChange={(event) => setDraft((current) => ({ ...current, isHomeFeatured: event.target.checked, isPublished: event.target.checked ? true : current.isPublished }))} type="checkbox" />Exibir na Home ({homeFeaturedCount}/6)</label>{!homeSlotAvailable ? <p className="text-xs leading-5 text-acrux-muted">Limite atingido. Remova outro álbum em destaque para liberar uma vaga.</p> : null}</div>{coverUrl ? <img alt="Capa atual do álbum" className="max-h-68 w-full rounded-2xl border border-white/10 bg-acrux-navy/40 object-contain" src={coverUrl} /> : null}</div>
             <button className="button-primary mt-7 w-full sm:w-auto" disabled={isBusy} type="submit">{isSaving ? "Salvando…" : draft.id ? "Salvar alterações" : "Criar álbum"}</button></fieldset>
           </form> : <div className="glass-panel min-w-0 rounded-3xl p-4 sm:p-8"><p className="text-lg font-bold text-white">Envio de imagens</p><p className="mt-3 text-base leading-7 text-acrux-muted">Selecione um álbum existente para enviar ou organizar as imagens. Criar e publicar álbuns exige uma conta administradora.</p></div>}
 
-          {draft.id ? <section className="glass-panel min-w-0 rounded-3xl p-4 sm:p-7"><div><p className="text-lg font-bold text-white">Imagens de “{draft.title}”</p><p className="mt-1 text-sm text-acrux-muted">Cada imagem precisa de uma descrição para permanecer acessível.</p></div><fieldset className="mt-6 min-w-0 rounded-2xl border border-white/10 bg-[#020817]/28 p-4" disabled={isBusy || isImagesLoading}><div className="grid min-w-0 gap-4"><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="gallery-image-alt">Texto alternativo<input className="admin-input" id="gallery-image-alt" onChange={(event) => setImageAltText(event.target.value)} placeholder="Descreva o que aparece na imagem" value={imageAltText} /></label><div className="grid min-w-0 gap-4 sm:grid-cols-[1fr_9rem]"><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="gallery-image-caption">Legenda<input className="admin-input" id="gallery-image-caption" onChange={(event) => setImageCaption(event.target.value)} value={imageCaption} /></label><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="gallery-image-order">Ordem<input className="admin-input" id="gallery-image-order" inputMode="numeric" min="0" onChange={(event) => setImageOrder(event.target.value)} type="number" value={imageOrder} /></label></div><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="gallery-image-file">Arquivo<input accept="image/avif,image/gif,image/jpeg,image/png,image/webp" className="admin-file-input" disabled={isBusy || isImagesLoading} id="gallery-image-file" onChange={uploadImage} type="file" /></label></div></fieldset><div className="mt-6 grid min-w-0 gap-4 md:grid-cols-2">{images.filter((image) => image.gallery_id === draft.id).map((image) => { const imageUrl = browserClient ? getPublicImageUrl(browserClient, "gallery", image.storage_path) : null; return imageUrl ? <GalleryImageEditor image={image} isAdmin={isAdmin} key={image.id} locked={isBusy} onDeleted={imageDeleted} onStateChange={updateImageState} onUpdated={(updated) => setImages((current) => current.map((item) => item.id === updated.id ? updated : item).sort((a, b) => a.display_order - b.display_order))} publicUrl={imageUrl} /> : null; })}</div>{isImagesLoading ? <p className="mt-6 text-sm text-acrux-muted" role="status">Carregando imagens…</p> : images.filter((image) => image.gallery_id === draft.id).length === 0 ? <p className="mt-6 text-sm text-acrux-muted">Nenhuma imagem adicionada a este álbum.</p> : null}</section> : null}
+          {draft.id ? <section className="glass-panel min-w-0 rounded-3xl p-4 sm:p-7"><div><p className="text-lg font-bold text-white">Imagens de “{draft.title}”</p><p className="mt-1 text-sm text-acrux-muted">Cada imagem precisa de uma descrição para permanecer acessível.</p></div><fieldset className="mt-6 min-w-0 rounded-2xl border border-white/10 bg-[#020817]/28 p-4" disabled={isBusy || isImagesLoading}><div className="grid min-w-0 gap-4"><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="gallery-image-alt">Texto alternativo<input className="admin-input" id="gallery-image-alt" onChange={(event) => setImageAltText(event.target.value)} placeholder="Descreva o que aparece na imagem" value={imageAltText} /></label><div className="grid min-w-0 gap-4 sm:grid-cols-[1fr_9rem]"><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="gallery-image-caption">Legenda<input className="admin-input" id="gallery-image-caption" onChange={(event) => setImageCaption(event.target.value)} value={imageCaption} /></label><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="gallery-image-order">Ordem<input className="admin-input" id="gallery-image-order" inputMode="numeric" min="0" onChange={(event) => setImageOrder(event.target.value)} type="number" value={imageOrder} /></label></div><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="gallery-image-file">Arquivo<input accept="image/avif,image/gif,image/jpeg,image/png,image/webp" className="admin-file-input" disabled={isBusy || isImagesLoading} id="gallery-image-file" onChange={uploadImage} type="file" /></label></div></fieldset><div className="mt-6 grid min-w-0 gap-4 md:grid-cols-2">{images.filter((image) => image.gallery_id === draft.id).map((image) => { const imageUrl = browserClient ? getPublicImageUrl(browserClient, "gallery", image.storage_path) : null; return imageUrl ? <GalleryImageEditor image={image} canDelete={canDelete} key={image.id} locked={isBusy} onDeleted={imageDeleted} onStateChange={updateImageState} onUpdated={(updated) => setImages((current) => current.map((item) => item.id === updated.id ? updated : item).sort((a, b) => a.display_order - b.display_order))} publicUrl={imageUrl} /> : null; })}</div>{isImagesLoading ? <p className="mt-6 text-sm text-acrux-muted" role="status">Carregando imagens…</p> : images.filter((image) => image.gallery_id === draft.id).length === 0 ? <p className="mt-6 text-sm text-acrux-muted">Nenhuma imagem adicionada a este álbum.</p> : null}</section> : null}
         </div>
       </div>
       {error ? <p className="mt-6 rounded-2xl border border-red-300/22 bg-red-950/24 px-4 py-3 text-sm text-red-100" role="alert">{error}</p> : null}{feedback ? <p className="mt-6 rounded-2xl border border-cyan-200/18 bg-cyan-300/8 px-4 py-3 text-sm text-acrux-cyan-bright" role="status">{feedback}</p> : null}
