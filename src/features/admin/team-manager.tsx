@@ -84,7 +84,8 @@ export function TeamManager({ session }: TeamManagerProps) {
   const [error, setError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<ConfirmationRequest | null>(null);
 
-  const canManage = session.role === "admin";
+  const canManage = session.role === "admin" || session.role === "editor";
+  const canDelete = session.role === "admin";
   const isBusy = isSaving || isUploading || isSavingAreas;
   const originalMember = members.find((member) => member.id === draft.id);
   const memberDirty = canManage && JSON.stringify(draft) !== JSON.stringify(originalMember ? toDraft(originalMember) : emptyDraft);
@@ -177,7 +178,7 @@ export function TeamManager({ session }: TeamManagerProps) {
   }
 
   function askDeleteArea(name: string) {
-    if (!canManage || isBusy || members.some((member) => member.area === name)) return;
+    if (!canDelete || isBusy || members.some((member) => member.area === name)) return;
     setConfirmation({
       title: `Excluir a área ${name}?`,
       description: "A área será removida da lista de classificação. Nenhum integrante será excluído.",
@@ -314,7 +315,7 @@ export function TeamManager({ session }: TeamManagerProps) {
   }
 
   function deleteMember() {
-    if (!draft.id || !canManage || isBusy) return;
+    if (!draft.id || !canDelete || isBusy) return;
     const memberId = draft.id;
     setConfirmation({
       title: "Excluir integrante?",
@@ -344,7 +345,7 @@ export function TeamManager({ session }: TeamManagerProps) {
 
   return (
     <AdminWorkspace
-      description="Cadastre os perfis e organize as áreas da equipe. Apenas administradores podem alterar estes registros."
+      description="Cadastre os perfis e organize as áreas da equipe."
       section="equipe"
       session={session}
       title="Gerenciar equipe"
@@ -359,7 +360,7 @@ export function TeamManager({ session }: TeamManagerProps) {
           const memberCount = members.filter((member) => member.area === area.name).length;
           return <div className="rounded-xl border border-white/10 bg-[#020817]/35 px-4 py-3" key={area.name}>
             <label className="flex min-w-0 flex-wrap items-center justify-between gap-3 [overflow-wrap:anywhere] text-sm font-bold text-white">{area.name}<input aria-label={`Ordem da área ${area.name}`} className="admin-input !w-20 shrink-0 text-center" inputMode="numeric" min="0" onChange={(event) => setAreaOrders((current) => ({ ...current, [area.name]: event.target.value }))} type="number" value={areaOrders[area.name] ?? "0"} /></label>
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-3 border-t border-white/8 pt-2 text-xs text-acrux-muted"><span>{memberCount ? `${memberCount} ${memberCount === 1 ? "integrante vinculado" : "integrantes vinculados"}` : "Área vazia"}</span><button aria-label={`Excluir área ${area.name}`} className="min-h-11 shrink-0 rounded-lg px-3 py-2 font-bold text-red-100 transition-colors enabled:hover:bg-red-300/10 disabled:cursor-not-allowed disabled:opacity-45" disabled={isSavingAreas || isLoading || memberCount > 0} onClick={() => askDeleteArea(area.name)} title={memberCount ? "Mova os integrantes para outra área antes de excluir" : `Excluir área ${area.name}`} type="button">Excluir</button></div>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-3 border-t border-white/8 pt-2 text-xs text-acrux-muted"><span>{memberCount ? `${memberCount} ${memberCount === 1 ? "integrante vinculado" : "integrantes vinculados"}` : "Área vazia"}</span>{canDelete ? <button aria-label={`Excluir área ${area.name}`} className="min-h-11 shrink-0 rounded-lg px-3 py-2 font-bold text-red-100 transition-colors enabled:hover:bg-red-300/10 disabled:cursor-not-allowed disabled:opacity-45" disabled={isSavingAreas || isLoading || memberCount > 0} onClick={() => askDeleteArea(area.name)} title={memberCount ? "Mova os integrantes para outra área antes de excluir" : `Excluir área ${area.name}`} type="button">Excluir</button> : null}</div>
           </div>;
         })}</div>
         <div className="mt-5 grid min-w-0 gap-3 sm:flex sm:flex-wrap sm:items-end"><button className="button-secondary min-h-11 px-4" disabled={isSavingAreas || areas.length === 0} type="submit">{isSavingAreas ? "Salvando…" : "Salvar ordem das áreas"}</button><label className="grid min-w-0 gap-1.5 text-sm font-bold text-white">Nova área<input className="admin-input" maxLength={60} onChange={(event) => setNewArea(event.target.value)} placeholder="Ex.: Engenharia" value={newArea} /></label><button className="button-secondary min-h-11 px-4" disabled={isSavingAreas || !newArea.trim()} onClick={addArea} type="button">Adicionar área</button></div>
@@ -385,7 +386,7 @@ export function TeamManager({ session }: TeamManagerProps) {
 
         {canManage ? <form aria-labelledby="team-editor-title" className="glass-panel min-w-0 rounded-3xl p-4 sm:p-7 scroll-mt-24" onSubmit={saveMember} ref={editorRef} tabIndex={-1}>
         <button className="mb-4 flex min-h-11 items-center rounded-xl border border-white/12 px-4 text-sm font-bold text-acrux-cyan-bright xl:hidden" onClick={() => focusAdminEditor(listRef.current, 1280)} type="button">Voltar à lista</button>
-          <fieldset className="contents" disabled={isBusy}><div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-lg font-bold text-white" id="team-editor-title">{draft.id ? "Editar integrante" : "Novo integrante"}</h2><p className="mt-1 text-sm text-acrux-muted">Use somente informações e fotos aprovadas pela pessoa e pela equipe.</p></div>{draft.id ? <button className="min-h-11 rounded-full border border-red-200/20 px-4 py-2 text-sm font-bold text-red-100 transition-colors hover:border-red-200/50" disabled={isBusy} onClick={deleteMember} type="button">Excluir</button> : null}</div>
+          <fieldset className="contents" disabled={isBusy}><div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-lg font-bold text-white" id="team-editor-title">{draft.id ? "Editar integrante" : "Novo integrante"}</h2><p className="mt-1 text-sm text-acrux-muted">Use somente informações e fotos aprovadas pela pessoa e pela equipe.</p></div>{draft.id && canDelete ? <button className="min-h-11 rounded-full border border-red-200/20 px-4 py-2 text-sm font-bold text-red-100 transition-colors hover:border-red-200/50" disabled={isBusy} onClick={deleteMember} type="button">Excluir</button> : null}</div>
           <div className="mt-7 grid min-w-0 gap-5">
             <label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="member-name">Nome<input className="admin-input" id="member-name" onChange={(event) => updateName(event.target.value)} required value={draft.name} /></label>
             <label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="member-slug">Endereço do perfil<input className="admin-input" id="member-slug" onChange={(event) => setDraft((current) => ({ ...current, slug: slugify(event.target.value) }))} required value={draft.slug} /></label>

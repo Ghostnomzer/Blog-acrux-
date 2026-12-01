@@ -36,7 +36,8 @@ export function CompetitionsManager({ session }: { session: AdminSession }) {
   const active = useRef(false);
   const mutation = useRef(false);
   const loadSequence = useRef(0);
-  const canManage = session.role === "admin";
+  const canManage = session.role === "admin" || session.role === "editor";
+  const canDelete = session.role === "admin";
   const busy = saving || relatedBusy;
   const dirty = canManage && JSON.stringify(draft) !== savedDraft;
   useAdminDraftProtection({ dirty, busy, discardDescription: "As alterações desta competição serão descartadas." });
@@ -125,7 +126,7 @@ export function CompetitionsManager({ session }: { session: AdminSession }) {
   }
 
   async function remove() {
-    if (!canManage || !draft.id || busy || mutation.current) return;
+    if (!canDelete || !draft.id || busy || mutation.current) return;
     if (!await confirm({ title: `Excluir a competição “${draft.eventName}”?`, description: "Ela sairá do site e os vínculos de participantes serão removidos. As fotos e os integrantes serão preservados. Esta exclusão não pode ser desfeita.", confirmLabel: "Excluir competição", tone: "danger" })) return;
     mutation.current = true;
     setSaving(true);
@@ -171,8 +172,8 @@ export function CompetitionsManager({ session }: { session: AdminSession }) {
         </aside>
         <div ref={editorRef} role="region" tabIndex={-1} aria-label="Editor de competição" className="grid min-w-0 scroll-mt-28 content-start gap-6 outline-none">
           {canManage || draft.id ? <button className="button-secondary w-full xl:hidden" type="button" onClick={() => focusAdminEditor(listRef.current)}>↑ Voltar à lista de competições</button> : null}
-          {canManage || draft.id ? <CompetitionForm disabled={busy || loading || !!loadError} draft={draft} error={error} feedback={feedback} onChange={(next: CompetitionDraft) => { setDraft(next); setFeedback(null); }} onDelete={() => void remove()} onNameChange={updateName} onSubmit={save} readOnly={!canManage} seasons={seasons} timeZone={timeZone} /> : <div className="glass-panel rounded-3xl p-6"><h2 className="text-xl font-bold">Acesso de leitura</h2><p className="mt-3 text-acrux-muted">Selecione uma competição para consultar seus dados. Somente administradores podem cadastrar, editar ou excluir eventos.</p></div>}
-          {draft.id ? <CompetitionRelations canManage={canManage} competitionId={draft.id} disabled={saving} key={draft.id} onBusyChange={setRelatedBusy} /> : canManage ? <p className="text-sm text-acrux-muted">Salve a competição para associar integrantes e álbuns de fotos.</p> : null}
+          {canManage || draft.id ? <CompetitionForm disabled={busy || loading || !!loadError} draft={draft} error={error} feedback={feedback} onChange={(next: CompetitionDraft) => { setDraft(next); setFeedback(null); }} onDelete={canDelete ? () => void remove() : undefined} onNameChange={updateName} onSubmit={save} readOnly={!canManage} seasons={seasons} timeZone={timeZone} /> : <div className="glass-panel rounded-3xl p-6"><h2 className="text-xl font-bold">Acesso de leitura</h2><p className="mt-3 text-acrux-muted">Selecione uma competição para consultar seus dados. Somente administradores podem cadastrar, editar ou excluir eventos.</p></div>}
+          {draft.id ? <CompetitionRelations canManage={canManage} canUnlink={canDelete} competitionId={draft.id} disabled={saving} key={draft.id} onBusyChange={setRelatedBusy} /> : canManage ? <p className="text-sm text-acrux-muted">Salve a competição para associar integrantes e álbuns de fotos.</p> : null}
         </div>
       </div>
     </AdminWorkspace>

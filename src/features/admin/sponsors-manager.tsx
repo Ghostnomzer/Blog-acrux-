@@ -32,7 +32,8 @@ export function SponsorsManager({ session }: { session: AdminSession }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const canManage = session.role === "admin";
+  const canManage = session.role === "admin" || session.role === "editor";
+  const canDelete = session.role === "admin";
   const originalSponsor = items.find((item) => item.id === draft.id);
   const dirty = canManage && JSON.stringify(draft) !== JSON.stringify(originalSponsor ? fromRow(originalSponsor) : blank);
   useAdminDraftProtection({ dirty, busy, discardDescription: "As alterações deste patrocinador serão descartadas." });
@@ -101,14 +102,14 @@ export function SponsorsManager({ session }: { session: AdminSession }) {
       setMessage(draft.id ? "Patrocinador atualizado." : "Patrocinador cadastrado.");
       await load();
     } catch {
-      setError("Não foi possível salvar. Verifique sua permissão de administrador.");
+      setError("Não foi possível salvar. Verifique suas permissões.");
     } finally {
       setBusy(false);
     }
   }
 
   async function remove() {
-    if (!draft.id || !canManage || busy || !await confirm({ title: `Excluir ${draft.name}?`, description: "Este patrocinador será removido do site. Esta ação não pode ser desfeita.", confirmLabel: "Excluir patrocinador", tone: "danger" })) return;
+    if (!draft.id || !canDelete || busy || !await confirm({ title: `Excluir ${draft.name}?`, description: "Este patrocinador será removido do site. Esta ação não pode ser desfeita.", confirmLabel: "Excluir patrocinador", tone: "danger" })) return;
     const supabase = createSupabaseBrowserClient();
     if (!supabase) return;
     setBusy(true); setError(""); setMessage("");
@@ -125,7 +126,7 @@ export function SponsorsManager({ session }: { session: AdminSession }) {
     }
   }
 
-  return <AdminWorkspace description="Cadastre parceiros confirmados, envie a marca oficial e escolha quais aparecem no site. Apenas administradores podem alterar cadastros." section="patrocinadores" session={session} title="Gerenciar patrocinadores">
+  return <AdminWorkspace description="Cadastre parceiros confirmados, envie a marca oficial e escolha quais aparecem no site." section="patrocinadores" session={session} title="Gerenciar patrocinadores">
     <div className="mt-8 grid min-w-0 gap-6 lg:grid-cols-[0.8fr_1.2fr]">
       <aside aria-label="Lista de patrocinadores" className="glass-panel min-w-0 h-fit scroll-mt-24 rounded-3xl p-4 sm:p-6" ref={listRef} tabIndex={-1}>
         <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-bold text-white">Parceiros ({items.length})</h2>{canManage && <button className="button-secondary px-4" disabled={busy} onClick={() => void selectSponsor(blank)} type="button">Novo</button>}</div>
@@ -141,7 +142,7 @@ export function SponsorsManager({ session }: { session: AdminSession }) {
         <div><label className="block text-sm text-white" htmlFor="sponsor-logo">Logo oficial</label><input accept="image/avif,image/gif,image/jpeg,image/png,image/webp" className="admin-file-input mt-2" disabled={!canManage || busy} id="sponsor-logo" onChange={uploadLogo} type="file" />{logoUrl && <Image alt={`Logo de ${draft.name || "patrocinador"}`} className="mt-4 h-auto max-h-32 w-auto max-w-full object-contain" height={128} src={logoUrl} unoptimized width={208} />}{draft.logoPath && canManage && <button className="mt-3 flex min-h-11 items-center rounded-xl px-3 text-left text-sm text-acrux-cyan-bright hover:bg-cyan-300/10" disabled={busy} onClick={() => setDraft({ ...draft, logoPath: null })} type="button">Remover logo do cadastro</button>}</div>
         <label className="flex min-h-11 items-center gap-3 text-sm text-white"><input checked={draft.isPublished} disabled={!canManage || busy} onChange={(e) => setDraft({ ...draft, isPublished: e.target.checked })} type="checkbox" />Exibir no site público</label>
         {error && <p aria-live="assertive" className="text-sm text-red-200">{error}</p>}{message && <p aria-live="polite" className="text-sm text-acrux-cyan-bright">{message}</p>}
-        {canManage ? <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap"><button className="button-primary w-full sm:w-auto" disabled={busy} type="submit">{busy ? "Aguarde…" : "Salvar patrocinador"}</button>{draft.id && <button className="button-secondary" disabled={busy} onClick={remove} type="button">Excluir</button>}</div> : <p className="text-sm text-acrux-muted">Seu perfil pode consultar esta seção; alterações exigem administrador.</p>}
+        {canManage ? <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap"><button className="button-primary w-full sm:w-auto" disabled={busy} type="submit">{busy ? "Aguarde…" : "Salvar patrocinador"}</button>{draft.id && canDelete && <button className="button-secondary" disabled={busy} onClick={remove} type="button">Excluir</button>}</div> : <p className="text-sm text-acrux-muted">Seu perfil pode consultar esta seção; alterações exigem administrador.</p>}
       </form>
     </div>
   </AdminWorkspace>;

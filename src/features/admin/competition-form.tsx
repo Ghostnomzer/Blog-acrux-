@@ -14,7 +14,7 @@ interface CompetitionFormProps {
   onChange: (draft: CompetitionDraft) => void;
   onNameChange: (name: string) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  onDelete: () => void;
+  onDelete?: () => void;
 }
 
 export function CompetitionForm({ draft, seasons, disabled, readOnly, error, feedback, timeZone, onChange, onNameChange, onSubmit, onDelete }: CompetitionFormProps) {
@@ -23,7 +23,7 @@ export function CompetitionForm({ draft, seasons, disabled, readOnly, error, fee
     <form aria-busy={disabled} className="glass-panel min-w-0 rounded-3xl p-4 sm:p-7" onSubmit={onSubmit}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <h2 className="min-w-0 break-words text-xl font-bold text-white">{readOnly ? "Consultar competição" : draft.id ? "Editar competição" : "Nova competição"}</h2>
-        {draft.id && !readOnly ? <button className="min-h-11 w-full rounded-full border border-red-200/30 px-4 text-sm font-bold text-red-100 disabled:opacity-50 sm:w-auto" disabled={disabled} onClick={onDelete} type="button">Excluir competição</button> : null}
+        {draft.id && !readOnly && onDelete ? <button className="min-h-11 w-full rounded-full border border-red-200/30 px-4 text-sm font-bold text-red-100 disabled:opacity-50 sm:w-auto" disabled={disabled} onClick={onDelete} type="button">Excluir competição</button> : null}
       </div>
       {readOnly ? <p className="mt-3 text-sm text-acrux-muted">Sua conta tem acesso de leitura. Alterações exigem uma conta administradora.</p> : null}
       <fieldset className="mt-6 grid min-w-0 gap-5 disabled:opacity-70" disabled={disabled || readOnly}>

@@ -31,7 +31,8 @@ export function SeasonsManager({ session }: { session: AdminSession }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const canManage = session.role === "admin";
+  const canManage = session.role === "admin" || session.role === "editor";
+  const canDelete = session.role === "admin";
   const isDirty = canManage && JSON.stringify(draft) !== baseline;
   useAdminDraftProtection({ dirty: isDirty, busy, discardDescription: "As alterações desta temporada serão descartadas." });
 
@@ -90,7 +91,7 @@ export function SeasonsManager({ session }: { session: AdminSession }) {
   }
 
   async function remove() {
-    if (!draft.id || !canManage || busy) return;
+    if (!draft.id || !canDelete || busy) return;
     if (!await confirm({ title: `Excluir ${draft.label}?`, description: "Os conteúdos vinculados perderão a referência à temporada. Esta ação não pode ser desfeita.", confirmLabel: "Excluir temporada", tone: "danger" })) return;
     const supabase = createSupabaseBrowserClient();
     if (!supabase) return;
@@ -120,7 +121,7 @@ export function SeasonsManager({ session }: { session: AdminSession }) {
         <label className="flex min-h-11 items-center gap-3 text-sm text-white"><input checked={draft.isCurrent} disabled={!canManage || busy} onChange={(e) => setDraft({ ...draft, isCurrent: e.target.checked })} type="checkbox" />Temporada atual</label>
         <label className="flex min-h-11 items-center gap-3 text-sm text-white"><input checked={draft.isPublished} disabled={!canManage || busy} onChange={(e) => setDraft({ ...draft, isPublished: e.target.checked })} type="checkbox" />Publicar no site</label>
         {error && <p aria-live="assertive" className="text-sm text-red-200">{error}</p>}{message && <p aria-live="polite" className="text-sm text-acrux-cyan-bright">{message}</p>}
-        {canManage ? <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap"><button className="button-primary w-full sm:w-auto" disabled={busy} type="submit">{busy ? "Aguarde…" : "Salvar temporada"}</button>{draft.id && <button className="button-secondary" disabled={busy} onClick={() => void remove()} type="button">Excluir</button>}</div> : <p className="text-sm text-acrux-muted">Seu perfil pode consultar esta seção; alterações exigem administrador.</p>}
+        {canManage ? <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap"><button className="button-primary w-full sm:w-auto" disabled={busy} type="submit">{busy ? "Aguarde…" : "Salvar temporada"}</button>{draft.id && canDelete && <button className="button-secondary" disabled={busy} onClick={() => void remove()} type="button">Excluir</button>}</div> : <p className="text-sm text-acrux-muted">Seu perfil pode consultar esta seção; alterações exigem administrador.</p>}
       </form>
     </div>
   </AdminWorkspace>;

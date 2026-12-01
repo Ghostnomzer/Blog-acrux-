@@ -12,11 +12,12 @@ type Album = Pick<Database["public"]["Tables"]["galleries"]["Row"], "id" | "titl
 interface ProjectRelationsProps {
   projectId: string;
   canManage: boolean;
+  canUnlink: boolean;
   disabled: boolean;
   onBusyChange: (busy: boolean) => void;
 }
 
-export function ProjectRelations({ projectId, canManage, disabled, onBusyChange }: ProjectRelationsProps) {
+export function ProjectRelations({ projectId, canManage, canUnlink, disabled, onBusyChange }: ProjectRelationsProps) {
   const [members, setMembers] = useState<Member[]>([]);
   const [participantIds, setParticipantIds] = useState<string[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
@@ -71,7 +72,7 @@ export function ProjectRelations({ projectId, canManage, disabled, onBusyChange 
   }, [projectId, onBusyChange, retry]);
 
   async function changeRelation(kind: "member" | "album", id: string, attach: boolean) {
-    if (!canManage || disabled || isLoading || loadError || mutationLock.current) return;
+    if (!canManage || (kind === "member" && !attach && !canUnlink) || disabled || isLoading || loadError || mutationLock.current) return;
     mutationLock.current = true;
     const version = generation.current;
     setIsBusy(true);
@@ -133,7 +134,7 @@ export function ProjectRelations({ projectId, canManage, disabled, onBusyChange 
           <p className="mt-2 text-sm text-acrux-muted">{participantIds.length} participante(s) vinculado(s)</p>
           {visibleMembers.length ? <div className="mt-4 grid min-w-0 max-h-72 gap-2 overflow-y-auto pr-1">
             {visibleMembers.map((member) => <label className="flex min-h-12 items-start gap-3 rounded-xl border border-white/10 bg-[#020817]/30 p-3 text-sm" key={member.id}>
-              <input checked={participantIds.includes(member.id)} className="mt-0.5 size-5 shrink-0 accent-cyan-300" onChange={(event) => void changeRelation("member", member.id, event.target.checked)} type="checkbox" />
+              <input checked={participantIds.includes(member.id)} disabled={!canUnlink && participantIds.includes(member.id)} className="mt-0.5 size-5 shrink-0 accent-cyan-300" onChange={(event) => void changeRelation("member", member.id, event.target.checked)} type="checkbox" />
               <span className="min-w-0 break-words font-bold text-white">{member.name}{member.area ? <span className="mt-1 block font-normal text-acrux-muted">{member.area}</span> : null}</span>
             </label>)}
           </div> : <p className="mt-4 text-sm text-acrux-muted">{canManage ? "Cadastre integrantes na área Equipe para vinculá-los ao projeto." : "Nenhum participante vinculado."}</p>}

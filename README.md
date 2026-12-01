@@ -90,7 +90,7 @@ set role = 'admin'
 where id = '<uuid-da-conta-autorizada>';
 ```
 
-Os buckets `avatars`, `blog`, `robots`, `projects`, `gallery` e `sponsors` são criados pela migração. As políticas RLS deixam conteúdo publicado público, permitem que editores gerenciem posts e mídias, e reservam a administração de usuários e conteúdo estrutural aos administradores.
+Os buckets `avatars`, `blog`, `robots`, `projects`, `gallery` e `sponsors` são criados pela migração. As políticas RLS deixam conteúdo publicado público, permitem que editores e administradores cadastrem e editem conteúdo nos painéis. Contas, exclusões de registros e publicação de posts são administradas pelos administradores.
 
 Para usar várias imagens por postagem, aplique também `supabase/migrations/20260930230220_add_post_image_paths.sql` antes de publicar a atualização do site. No painel do blog, selecione uma ou mais imagens, escolha a capa e salve a postagem. A capa continua em `posts.cover_path`; a lista de imagens fica em `posts.image_paths` e usa o bucket `blog` existente. Postagens antigas com apenas uma capa continuam funcionando. Remover uma imagem da postagem não apaga seu arquivo do acervo.
 

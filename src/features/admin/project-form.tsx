@@ -9,12 +9,12 @@ interface Props {
   disabled: boolean; readOnly: boolean; error: string; message: string; children: ReactNode;
   onChange: (draft: ProjectDraft) => void; onTitleChange: (name: string) => void;
   onFile: (file: File | null) => void; onRemovePhoto: () => void;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void; onDelete: () => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void; onDelete?: () => void;
 }
 export function ProjectForm({ draft, original, seasons, disabled, readOnly, error, message, children, onChange, onTitleChange, onFile, onRemovePhoto, onSubmit, onDelete }: Props) {
   const update = <K extends keyof ProjectDraft>(key: K, value: ProjectDraft[K]) => onChange({ ...draft, [key]: value });
   return <form className="glass-panel min-w-0 rounded-3xl p-4 sm:p-7" onSubmit={onSubmit} aria-busy={disabled}>
-    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="min-w-0 break-words text-xl font-bold">{readOnly ? "Consultar projeto" : original ? "Editar projeto" : "Novo projeto"}</h2>{original && !readOnly ? <button className="min-h-11 w-full rounded-full border border-red-200/30 px-4 text-sm text-red-100 sm:w-auto" disabled={disabled} type="button" onClick={onDelete}>Excluir projeto</button> : null}</div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="min-w-0 break-words text-xl font-bold">{readOnly ? "Consultar projeto" : original ? "Editar projeto" : "Novo projeto"}</h2>{original && !readOnly && onDelete ? <button className="min-h-11 w-full rounded-full border border-red-200/30 px-4 text-sm text-red-100 sm:w-auto" disabled={disabled} type="button" onClick={onDelete}>Excluir projeto</button> : null}</div>
     {readOnly ? <p className="mt-3 text-sm text-acrux-muted">Somente administradores podem alterar projetos.</p> : null}
     <fieldset className="mt-6 grid min-w-0 gap-5 disabled:opacity-70" disabled={disabled || readOnly}>
       <legend className="sr-only">Dados do projeto</legend>

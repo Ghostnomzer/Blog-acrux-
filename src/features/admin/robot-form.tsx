@@ -9,13 +9,13 @@ interface Props {
   disabled: boolean; readOnly: boolean; error: string; message: string; children: ReactNode;
   onChange: (draft: RobotDraft) => void; onNameChange: (name: string) => void;
   onFile: (file: File | null) => void; onRemovePhoto: () => void;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void; onDelete: () => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void; onDelete?: () => void;
 }
 export function RobotForm({ draft, original, seasons, disabled, readOnly, error, message, children, onChange, onNameChange, onFile, onRemovePhoto, onSubmit, onDelete }: Props) {
   const update = <K extends keyof RobotDraft>(key: K, value: RobotDraft[K]) => onChange({ ...draft, [key]: value });
   const specificationsEditable = !original || editableSpecifications(original.specifications);
   return <form className="glass-panel min-w-0 rounded-3xl p-4 sm:p-7" onSubmit={onSubmit} aria-busy={disabled}>
-    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="min-w-0 break-words text-xl font-bold">{readOnly ? "Consultar robô" : original ? "Editar robô" : "Novo robô"}</h2>{original && !readOnly ? <button className="min-h-11 w-full rounded-full border border-red-200/30 px-4 text-sm text-red-100 sm:w-auto" disabled={disabled} type="button" onClick={onDelete}>Excluir robô</button> : null}</div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="min-w-0 break-words text-xl font-bold">{readOnly ? "Consultar robô" : original ? "Editar robô" : "Novo robô"}</h2>{original && !readOnly && onDelete ? <button className="min-h-11 w-full rounded-full border border-red-200/30 px-4 text-sm text-red-100 sm:w-auto" disabled={disabled} type="button" onClick={onDelete}>Excluir robô</button> : null}</div>
     {readOnly ? <p className="mt-3 text-sm text-acrux-muted">Somente administradores podem alterar robôs.</p> : null}
     <fieldset className="mt-6 grid min-w-0 gap-5 disabled:opacity-70" disabled={disabled || readOnly}>
       <legend className="sr-only">Dados do robô</legend>

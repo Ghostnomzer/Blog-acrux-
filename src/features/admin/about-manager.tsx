@@ -36,7 +36,7 @@ export function AboutManager({ session }: { session: AdminSession }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
-  const canManage = session.role === "admin";
+  const canManage = session.role === "admin" || session.role === "editor";
   const dirty = canManage && !loading && JSON.stringify(draft) !== baseline;
   useAdminDraftProtection({ dirty, busy: saving, discardDescription: "As alterações da página Sobre serão descartadas." });
 

@@ -59,7 +59,7 @@ function AdminDashboardContent({ session }: { session: AdminSession }) {
           <h1 className="mt-4 line-clamp-2 text-3xl font-black tracking-[-0.06em] text-white [overflow-wrap:anywhere] sm:text-5xl" title={`Olá, ${session.displayName ?? "equipe"}.`}>Olá, {session.displayName ?? "equipe"}.</h1>
           <p className="body-copy mt-5">Gerencie as páginas e os conteúdos públicos da ACRUX. As alterações publicadas aparecem no site após serem salvas.</p>
           <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {dashboardCards.filter((card) => session.role === "admin" || card.label !== "Sobre").map((card) => (
+            {dashboardCards.map((card) => (
               <Link className="glass-panel card-hover min-w-0 rounded-2xl p-4 sm:p-5" href={`/admin/${card.label.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "")}`} key={card.label}>
                 <p className="text-sm font-bold text-white">{card.label}</p>
                 <p className="mt-2 text-sm leading-6 text-acrux-muted">{card.description}</p>
