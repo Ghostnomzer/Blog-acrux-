@@ -115,7 +115,7 @@ export function BlogManager({ session }: BlogManagerProps) {
   const [error, setError] = useState<string | null>(null);
 
   const canManageCategories = session.role === "admin";
-  const editorLocked = session.role === "editor" && Boolean(draft.id) && draft.status !== "draft";
+  const editorLocked = session.role === "editor" && Boolean(savedDraft.id) && savedDraft.status !== "draft";
   const isBusy = isSaving || isUploading || isCreatingCategory;
   const isDirty = JSON.stringify(draft) !== JSON.stringify(savedDraft) || Boolean(newCategoryName.trim());
   const browserClient = createSupabaseBrowserClient();
@@ -289,7 +289,7 @@ export function BlogManager({ session }: BlogManagerProps) {
     event.preventDefault();
     if (isBusy) return;
     if (editorLocked) {
-      setError("Contas editoras podem alterar apenas os próprios rascunhos. Publicação e arquivamento exigem administrador.");
+      setError("Contas editoras podem alterar apenas os próprios rascunhos. Arquivamento exige administrador.");
       return;
     }
     const title = draft.title.trim();
@@ -481,7 +481,7 @@ export function BlogManager({ session }: BlogManagerProps) {
                 Status
                 <select className="admin-input" id="post-status" onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value as PublicationStatus }))} value={draft.status}>
                   <option value="draft">Rascunho</option>
-                  <option disabled={session.role !== "admin"} value="published">Publicado</option>
+                  <option value="published">Publicado</option>
                   <option disabled={session.role !== "admin"} value="archived">Arquivado</option>
                 </select>
               </label>

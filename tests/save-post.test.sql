@@ -77,7 +77,29 @@ begin
     perform * from public.save_post(null, null, 'Saved title', 'rpc-check-editor-publish', 'Saved excerpt', 'Saved body', 'posts/a.jpg', array['posts/a.jpg', 'posts/b.jpg'], array['robotica', 'equipe'], 'published', true, now(), array['20000000-0000-0000-0000-000000000001'::uuid]);
   exception when raise_exception or insufficient_privilege then v_denied := true;
   end;
-  if not v_denied then raise exception 'Editor published or featured a new post'; end if;
+  if not v_denied then raise exception 'Editor featured a new post'; end if;
+
+  select * into strict v_post from public.save_post(null, null, 'Published by editor',
+    'rpc-check-editor-direct', 'Saved excerpt', 'Saved body', null, array[]::text[],
+    array[]::text[], 'published', false, now(), array['20000000-0000-0000-0000-000000000001'::uuid]);
+  if v_post.status <> 'published' or v_post.author_id is distinct from auth.uid()
+    or (select count(*) from public.post_categories where post_id = v_post.id) <> 1 then
+    raise exception 'Editor could not publish a new post with categories';
+  end if;
+
+  insert into public.posts (author_id, title, slug, excerpt, body)
+    values (auth.uid(), 'Draft by editor', 'rpc-check-editor-transition', 'Excerpt', 'Body')
+    returning * into v_post;
+  insert into public.post_categories (post_id, category_id)
+    values (v_post.id, '20000000-0000-0000-0000-000000000001');
+  select * into strict v_post from public.save_post(v_post.id, v_post.updated_at, v_post.title,
+    v_post.slug, v_post.excerpt, v_post.body, null, array[]::text[], array[]::text[], 'published',
+    false, now(), array['20000000-0000-0000-0000-000000000002'::uuid]);
+  if v_post.status <> 'published' or (select array_agg(category_id) from public.post_categories
+    where post_id = v_post.id) <> array['20000000-0000-0000-0000-000000000002'::uuid] then
+    raise exception 'Editor could not publish an existing draft and replace its categories';
+  end if;
+
 end;
 $$;
 set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000004';
@@ -154,4 +176,4 @@ begin
 end;
 $$;
 rollback;
-select 'PASS: transactional rollback on invalid category for inserts/updates; distinct IDs; unique slug; stale version; images/tags; editor drafts only; admin publication; visitor/session/anon denied; SECURITY INVOKER and unchanged policies' as validation;
+select 'PASS: transactional rollback on invalid category for inserts/updates; distinct IDs; unique slug; stale version; images/tags; editor drafts and publication; admin publication; visitor/session/anon denied; SECURITY INVOKER and unchanged policies' as validation;
