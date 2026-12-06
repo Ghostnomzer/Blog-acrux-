@@ -16,15 +16,15 @@ export function TeamPreviewCards() {
   useEffect(() => {
     const client = createSupabaseBrowserClient();
     if (!client) { setLoaded(true); return; }
-    void client.from("team_members").select("*").eq("is_published", true).eq("is_home_featured", true).order("display_order").order("name").limit(3)
+    void client.from("team_members").select("*").eq("is_published", true).eq("is_home_featured", true).order("home_position").limit(3)
       .then(({ data }) => { setMembers(data ?? []); setLoaded(true); });
   }, []);
 
   const client = createSupabaseBrowserClient();
-  return <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+  return <div className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
     {members.map((member) => {
       const photo = client ? getPublicImageUrl(client, "avatars", member.photo_path) : null;
-      return <div key={member.id}>
+      return <div className="min-w-0 [overflow-wrap:anywhere]" key={member.id}>
         <article className="glass-panel card-hover group h-full overflow-hidden rounded-2xl">
           {photo ? <img alt={`Retrato de ${member.name}`} className="block aspect-[4/5] w-full object-cover object-[center_25%] transition-transform duration-500 motion-safe:group-hover:scale-105" decoding="async" loading="lazy" src={photo} /> : <PlaceholderMedia className="aspect-[4/5] w-full border-x-0 border-t-0" label={`Foto de ${member.name} pendente`} />}
           <div className="p-5 sm:p-6"><p className="text-xs font-bold uppercase tracking-[0.15em] text-acrux-cyan-bright">{member.area ?? "ACRUX"}</p><h3 className="mt-3 text-xl font-bold tracking-[-0.025em] text-white">{member.name}</h3>{member.role_title ? <p className="mt-2 text-sm font-bold text-white/78">{member.role_title}</p> : null}{member.short_bio ? <p className="mt-3 text-sm leading-6 text-acrux-muted">{member.short_bio}</p> : null}<ArrowLink className="mt-5" href="/equipe">Ver a equipe</ArrowLink></div>
