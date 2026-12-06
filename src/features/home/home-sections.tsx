@@ -106,25 +106,14 @@ export function RobotsAndProjectsPreview() {
 export function AchievementsAndCompetitionPreview() {
   return (
     <section className="section">
-      <div className="shell grid gap-12 lg:grid-cols-[0.9fr_1.1fr] lg:gap-18">
-        <div>
-          <p className="eyebrow">Conquistas</p>
-          <h2 className="section-heading mt-4">Resultados que a equipe decidirá contar.</h2>
-          <p className="body-copy mt-5">
-            Este espaço reserva destaque para conquistas, reconhecimentos e aprendizados, sempre com informações oficiais da ACRUX.
-          </p>
-          <ArrowLink className="mt-8" href="/temporadas" variant="secondary">Ver temporadas</ArrowLink>
-        </div>
-          <div className="relative border-l border-cyan-200/22 pl-7 sm:pl-9">
-            {["Conquista ou reconhecimento", "Participação em competição", "Próxima etapa da trajetória"].map((item, index) => (
-              <div className="relative pb-8 last:pb-0" key={item}>
-                <span className={`absolute -left-[2.06rem] top-1.5 h-3 w-3 rounded-full border-2 border-[#06163f] ${index === 0 ? "bg-acrux-yellow shadow-[0_0_0.75rem_rgba(251,244,6,0.6)]" : "bg-acrux-cyan"}`} />
-                <p className="text-xs font-bold uppercase tracking-[0.15em] text-acrux-cyan-bright">Informações em breve</p>
-                <h3 className="mt-2 text-xl font-bold text-white">{item}</h3>
-                <p className="mt-2 max-w-lg text-sm leading-6 text-acrux-muted">Dados oficiais serão adicionados posteriormente, sem antecipar títulos, datas ou resultados.</p>
-              </div>
-            ))}
-          </div>
+      <div className="shell">
+        <SectionLead
+          action="Ver temporadas"
+          description="A ACRUX começou em 2023 no Colégio Estadual do Paraná. Dois anos depois, ganhou uma equipe irmã com a criação da Sirius."
+          eyebrow="Conquistas · 2025"
+          href="/temporadas"
+          title="Nasce a Sirius ROBOCEP"
+        />
       </div>
 
       <div className="shell mt-15">
