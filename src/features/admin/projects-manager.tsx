@@ -10,7 +10,7 @@ import { useAdminConfirm } from "@/components/admin/admin-confirmation-provider"
 import { emptyProject, projectToDraft, projectPayload, type ProjectRow, type ProjectDraft } from "@/features/admin/project-form-model";
 import { ProjectForm } from "@/features/admin/project-form";
 import { ProjectRelations } from "@/features/admin/project-relations";
-import type { SeasonOption } from "@/features/admin/competition-form-model";
+import { getProjectCategories } from "@/features/projects/project-content";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getPublicImageUrl, uploadPublicImage, validateImageFile } from "@/lib/supabase/storage";
 import { slugify } from "@/lib/content/slug";
@@ -21,7 +21,6 @@ export function ProjectsManager({ session }: { session: AdminSession }) {
   const listRef = useRef<HTMLElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const [rows, setRows] = useState<ProjectRow[]>([]);
-  const [seasons, setSeasons] = useState<SeasonOption[]>([]);
   const [selected, setSelected] = useState<ProjectRow | null>(null);
   const [draft, setDraft] = useState(emptyProject);
   const [baseline, setBaseline] = useState(() => JSON.stringify(emptyProject()));
@@ -60,10 +59,8 @@ export function ProjectsManager({ session }: { session: AdminSession }) {
           all.push(...result.data);
           if (result.data.length < 500) break;
         }
-        const result = await client.from("seasons").select("id, label, year").order("year", { ascending: false });
-        if (result.error) throw result.error;
-        if (active) { setRows(all); setSeasons(result.data); }
-      } catch { if (active) setLoadError("Não foi possível carregar os projetos e temporadas. Tente novamente."); }
+        if (active) setRows(all);
+      } catch { if (active) setLoadError("Não foi possível carregar os projetos. Tente novamente."); }
       finally { if (active) setLoading(false); }
     }
     void load();
@@ -95,24 +92,32 @@ export function ProjectsManager({ session }: { session: AdminSession }) {
     if (code === "23505") return "Este identificador já está em uso. Escolha outro.";
     if (code === "PGRST116") return "O projeto foi alterado ou removido por outra pessoa. Atualize a lista e selecione o registro novamente.";
     if (code === "42501") return "Sua conta não tem permissão para esta alteração.";
-    if (code === "23503") return "A temporada não está mais disponível. Atualize a lista.";
     return cause instanceof Error ? cause.message : "Não foi possível salvar. Os campos foram preservados; confira a conexão e tente novamente.";
   }
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canManage || busy || lock.current) return;
     setError(""); setMessage("");
-    let payload;
-    try { payload = projectPayload(draft); } catch (cause) { setError(failure(cause)); return; }
+    try { projectPayload(draft); } catch (cause) { setError(failure(cause)); return; }
     lock.current = true; setSaving(true);
     try {
       const client = createSupabaseBrowserClient();
       if (!client) throw new Error("Conexão indisponível.");
+      const nextDraft = { ...draft, blocks: [...draft.blocks] };
       if (file) {
-        payload.cover_path = await uploadPublicImage(client, "projects", "covers", file);
+        nextDraft.coverPath = await uploadPublicImage(client, "projects", "covers", file);
         if (!mounted.current) return;
-        setDraft((current) => ({ ...current, coverPath: payload.cover_path ?? null })); setFile(null);
+        setDraft({ ...nextDraft, blocks: [...nextDraft.blocks] });
+        setFile(null);
       }
+      for (const [index, block] of nextDraft.blocks.entries()) {
+        if (block.type !== "image" || !block.file) continue;
+        const path = await uploadPublicImage(client, "projects", "content", block.file);
+        if (!mounted.current) return;
+        nextDraft.blocks[index] = { id: block.id, type: "image", path, alt: block.alt };
+        setDraft({ ...nextDraft, blocks: [...nextDraft.blocks] });
+      }
+      const payload = projectPayload(nextDraft);
       const result = selected
         ? await client.from("projects").update(payload).eq("id", selected.id).eq("updated_at", selected.updated_at).select().single()
         : await client.from("projects").insert(payload).select().single();
@@ -141,7 +146,12 @@ export function ProjectsManager({ session }: { session: AdminSession }) {
     finally { lock.current = false; if (mounted.current) setSaving(false); }
   }
   const normalized = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  const visible = rows.filter((row) => normalized(`${row.title} ${row.category} ${row.description ?? ""}`).includes(normalized(search.trim())) && (!category || row.category === category) && (status === "all" || row.is_published === (status === "published")));
+  const visible = rows.filter((row) => {
+    const categories = getProjectCategories(row);
+    return normalized(`${row.title} ${categories.join(" ")} ${row.description ?? ""}`).includes(normalized(search.trim()))
+      && (!category || categories.includes(category))
+      && (status === "all" || row.is_published === (status === "published"));
+  });
   return <AdminWorkspace section="projetos" session={session} title="Gerenciar projetos" description="Organize os projetos da ACRUX, suas capas, categorias e conteúdos.">
     <Link className="button-secondary mt-6 w-full sm:w-auto" href="/projetos" target="_blank" rel="noopener noreferrer">Ver projetos no site ↗</Link>
     <div className="mt-8 grid min-w-0 gap-6 xl:grid-cols-[0.7fr_1.3fr]">
@@ -150,7 +160,7 @@ export function ProjectsManager({ session }: { session: AdminSession }) {
         {canManage ? <button type="button" className="button-secondary mt-4 w-full sm:w-auto" disabled={busy || loading || !!loadError} onClick={() => select(null)}>Novo projeto</button> : <p className="mt-3 text-sm text-acrux-muted">Acesso de leitura. Selecione um projeto para consultar.</p>}
         <label className="mt-5 grid gap-2 text-sm font-bold">Buscar projeto<input className="admin-input" type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
         <label className="mt-4 grid gap-2 text-sm font-bold">Status<select className="admin-input" value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">Todos</option><option value="draft">Rascunhos</option><option value="published">Publicados</option></select></label>
-        <label className="mt-4 grid gap-2 text-sm font-bold">Categoria<select className="admin-input" value={category} onChange={(event) => setCategory(event.target.value)}><option value="">Todas</option>{Array.from(new Set(rows.map((row) => row.category))).sort().map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+        <div className="mt-4 grid gap-2 text-sm font-bold"><label htmlFor="admin-project-category-filter">Categoria</label><select id="admin-project-category-filter" className="admin-input" value={category} onChange={(event) => setCategory(event.target.value)}><option value="">Todas</option>{Array.from(new Set(rows.flatMap(getProjectCategories))).sort().map((item) => <option key={item} value={item}>{item}</option>)}</select></div>
         <button className="mt-4 min-h-11 text-sm font-bold text-acrux-cyan-bright" type="button" disabled={busy || loading} onClick={() => setAttempt((value) => value + 1)}>Atualizar lista</button>
         {loadError ? <p role="alert" className="mt-3 text-red-100">{loadError}</p> : null}
         <p role="status" className="mt-3 text-sm text-acrux-muted">{loading ? "Carregando…" : `${visible.length} projeto(s) encontrado(s)`}</p>
@@ -159,7 +169,7 @@ export function ProjectsManager({ session }: { session: AdminSession }) {
       </aside>
       <div ref={editorRef} role="region" tabIndex={-1} aria-label="Editor de projeto" className="grid min-w-0 scroll-mt-28 content-start gap-6 outline-none">
         {canManage || selected ? <button className="button-secondary w-full xl:hidden" type="button" onClick={() => focusAdminEditor(listRef.current)}>↑ Voltar à lista de projetos</button> : null}
-        {canManage || selected ? <><ProjectForm draft={draft} original={selected} seasons={seasons} disabled={busy || loading || !!loadError} readOnly={!canManage} onChange={change} onTitleChange={(title) => change({ ...draft, title, slug: !selected && draft.slug === slugify(draft.title) ? slugify(title) : draft.slug })} onFile={chooseFile} onRemovePhoto={() => { setFile(null); change({ ...draft, coverPath: null }); }} onSubmit={save} onDelete={canDelete ? () => void remove() : undefined} error={error} message={message}>
+        {canManage || selected ? <><ProjectForm key={selected ? `${selected.id}:${selected.updated_at}` : "new"} draft={draft} original={selected} disabled={busy || loading || !!loadError} readOnly={!canManage} onChange={change} onTitleChange={(title) => change({ ...draft, title, slug: !selected && draft.slug === slugify(draft.title) ? slugify(title) : draft.slug })} onFile={chooseFile} onRemovePhoto={() => { setFile(null); change({ ...draft, coverPath: null }); }} onSubmit={save} onDelete={canDelete ? () => void remove() : undefined} error={error} message={message}>
           {preview ? <Image src={preview} alt={`Foto do projeto ${draft.title || "em edição"}`} width={800} height={600} unoptimized className="mt-4 max-h-72 w-full rounded-xl bg-acrux-navy object-contain" /> : null}
         </ProjectForm>{selected ? <ProjectRelations projectId={selected.id} canManage={canManage} canUnlink={canDelete} disabled={saving} onBusyChange={setRelationsBusy} key={selected.id} /> : <p className="text-sm text-acrux-muted">Salve o projeto para vincular os integrantes responsáveis.</p>}</> : null}
       </div>
