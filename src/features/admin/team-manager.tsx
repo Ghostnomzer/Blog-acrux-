@@ -22,7 +22,7 @@ interface TeamDraft {
   displayOrder: string;
   id: string | null;
   isPublished: boolean;
-  isHomeFeatured: boolean;
+  homePosition: number | null;
   name: string;
   photoPath: string | null;
   roleTitle: string;
@@ -40,7 +40,7 @@ const emptyDraft: TeamDraft = {
   photoPath: null,
   displayOrder: "0",
   isPublished: false,
-  isHomeFeatured: false,
+  homePosition: null,
 };
 
 function toDraft(member: TeamMemberRow): TeamDraft {
@@ -54,7 +54,7 @@ function toDraft(member: TeamMemberRow): TeamDraft {
     photoPath: member.photo_path,
     displayOrder: String(member.display_order),
     isPublished: member.is_published,
-    isHomeFeatured: member.is_home_featured,
+    homePosition: member.home_position,
   };
 }
 
@@ -91,8 +91,10 @@ export function TeamManager({ session }: TeamManagerProps) {
   const memberDirty = canManage && JSON.stringify(draft) !== JSON.stringify(originalMember ? toDraft(originalMember) : emptyDraft);
   const areasDirty = areas.some((area) => areaOrders[area.name] !== String(area.display_order)) || Boolean(newArea.trim());
   useAdminDraftProtection({ dirty: memberDirty || (canManage && areasDirty), busy: isBusy, discardDescription: "As alterações deste integrante e das áreas da equipe serão descartadas." });
-  const homeFeaturedCount = members.filter((member) => member.is_home_featured).length;
-  const homeSlotAvailable = draft.isHomeFeatured || homeFeaturedCount < 3;
+  const podium = new Map(members.map((member) => [member.home_position, member]));
+  podium.delete(null);
+  const selectedOccupant = podium.get(draft.homePosition);
+  const swapsPosition = selectedOccupant && selectedOccupant.id !== draft.id;
   const browserClient = createSupabaseBrowserClient();
   const photoUrl = browserClient ? getPublicImageUrl(browserClient, "avatars", draft.photoPath) : null;
 
@@ -293,7 +295,8 @@ export function TeamManager({ session }: TeamManagerProps) {
       photo_path: draft.photoPath,
       display_order: getNumber(draft.displayOrder),
       is_published: draft.isPublished,
-      is_home_featured: draft.isHomeFeatured,
+      is_home_featured: draft.homePosition !== null,
+      home_position: draft.homePosition,
     };
 
     try {
@@ -301,7 +304,12 @@ export function TeamManager({ session }: TeamManagerProps) {
         ? await supabase.from("team_members").update(payload).eq("id", draft.id).select().single()
         : await supabase.from("team_members").insert(payload).select().single();
       if (result.error || !result.data) {
-        setError(result.error?.code === "23505" ? "Esse endereço de perfil já está em uso." : "Não foi possível salvar o integrante.");
+        if (result.error?.message.includes("team_members_home_position_key") || result.error?.code === "40P01") {
+          await loadMembers(true);
+          setError("O pódio foi alterado. Confira as posições e tente salvar novamente.");
+        } else {
+          setError(result.error?.code === "23505" ? "Esse endereço de perfil já está em uso." : "Não foi possível salvar o integrante.");
+        }
         return;
       }
       setDraft(toDraft(result.data));
@@ -379,6 +387,7 @@ export function TeamManager({ session }: TeamManagerProps) {
               <button aria-current={draft.id === member.id ? "true" : undefined} className={draft.id === member.id ? "rounded-2xl border border-cyan-200/32 bg-cyan-300/9 p-4 text-left" : "rounded-2xl border border-white/8 bg-[#020817]/30 p-4 text-left transition-colors hover:border-cyan-200/22"} key={member.id} disabled={isBusy} onClick={() => void selectMember(toDraft(member))} type="button">
                 <div className="flex flex-wrap items-start justify-between gap-3"><p className="min-w-0 break-words font-bold text-white">{member.name}</p><span className="shrink-0 text-xs font-bold text-acrux-cyan-bright">{member.is_published ? "Público" : "Rascunho"}</span></div>
                 <p className="mt-2 break-words text-sm text-acrux-muted">{[member.area, member.role_title].filter(Boolean).join(" · ") || "Área e função não informadas"}</p>
+                {member.home_position ? <p className="mt-2 text-xs font-bold text-acrux-cyan-bright">{member.home_position}º no pódio</p> : null}
               </button>
             ))}
           </div>
@@ -393,7 +402,43 @@ export function TeamManager({ session }: TeamManagerProps) {
             <div className="grid min-w-0 gap-5 sm:grid-cols-2"><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="member-area">Área<select className="admin-input" id="member-area" onChange={(event) => setDraft((current) => ({ ...current, area: event.target.value }))} value={draft.area}><option value="">Selecionar área</option>{draft.area && !areas.some((area) => area.name === draft.area) ? <option value={draft.area}>{draft.area}</option> : null}{areas.map((area) => <option key={area.name} value={area.name}>{area.name}</option>)}</select></label><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="member-role">Função<input className="admin-input" id="member-role" onChange={(event) => setDraft((current) => ({ ...current, roleTitle: event.target.value }))} value={draft.roleTitle} /></label></div>
             <label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="member-bio">Descrição curta<textarea className="admin-input min-h-30 resize-y" id="member-bio" maxLength={500} onChange={(event) => setDraft((current) => ({ ...current, shortBio: event.target.value }))} value={draft.shortBio} /></label>
             <div className="grid min-w-0 gap-3"><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="member-photo">Foto<input accept="image/avif,image/gif,image/jpeg,image/png,image/webp" className="admin-file-input" disabled={isBusy} id="member-photo" onChange={uploadPhoto} type="file" /></label>{photoUrl ? <img alt={`Prévia de ${draft.name || "integrante"}`} className="max-h-80 w-full rounded-2xl border border-white/10 bg-acrux-navy/40 object-contain" src={photoUrl} /> : <p className="text-sm text-acrux-muted">Nenhuma foto enviada.</p>}</div>
-            <div className="grid min-w-0 gap-4 sm:grid-cols-[1fr_auto]"><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="member-order">Ordem dentro da área<input className="admin-input" id="member-order" inputMode="numeric" min="0" onChange={(event) => setDraft((current) => ({ ...current, displayOrder: event.target.value }))} type="number" value={draft.displayOrder} /><span className="text-xs font-normal text-acrux-muted">A ordem das áreas é definida no painel acima.</span></label><div className="grid min-w-0 gap-3"><label className="flex min-h-12 items-center gap-3 rounded-xl border border-white/12 bg-[#020817]/45 px-4 text-sm font-bold text-white"><input checked={draft.isPublished} onChange={(event) => setDraft((current) => ({ ...current, isPublished: event.target.checked }))} type="checkbox" />Publicar perfil</label><label className={`flex min-h-12 items-center gap-3 rounded-xl border px-4 text-sm font-bold ${homeSlotAvailable ? "border-cyan-200/15 bg-cyan-300/5 text-white" : "border-white/8 bg-white/3 text-acrux-muted"}`}><input checked={draft.isHomeFeatured} disabled={!homeSlotAvailable} onChange={(event) => setDraft((current) => ({ ...current, isHomeFeatured: event.target.checked, isPublished: event.target.checked ? true : current.isPublished }))} type="checkbox" />Exibir na Home ({homeFeaturedCount}/3)</label>{!homeSlotAvailable ? <p className="text-xs leading-5 text-acrux-muted">Limite atingido. Remova outro destaque para liberar esta vaga.</p> : null}</div></div>
+            <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+              <label className="grid min-w-0 content-start gap-2 text-sm font-bold text-white" htmlFor="member-order">
+                Ordem dentro da área
+                <input className="admin-input" id="member-order" inputMode="numeric" min="0" onChange={(event) => setDraft((current) => ({ ...current, displayOrder: event.target.value }))} type="number" value={draft.displayOrder} />
+                <span className="text-xs font-normal text-acrux-muted">A ordem das áreas é definida no painel acima.</span>
+              </label>
+              <div className="grid min-w-0 gap-3">
+                <label className="flex min-h-12 items-center gap-3 rounded-xl border border-white/12 bg-[#020817]/45 px-4 text-sm font-bold text-white">
+                  <input checked={draft.isPublished} onChange={(event) => {
+                    const isPublished = event.target.checked;
+                    setDraft((current) => ({ ...current, isPublished, homePosition: isPublished ? current.homePosition : null }));
+                  }} type="checkbox" />
+                  Publicar perfil
+                </label>
+                <label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="member-home-position">
+                  Posição no pódio da página inicial
+                  <select aria-describedby="member-home-position-help" className="admin-input" disabled={isLoading} id="member-home-position" value={draft.homePosition ?? ""} onChange={(event) => {
+                    const position = Number(event.target.value) || null;
+                    setDraft((current) => ({ ...current, homePosition: position, isPublished: position !== null || current.isPublished }));
+                  }}>
+                    <option value="">Fora do pódio</option>
+                    {[1, 2, 3].map((position) => {
+                      const occupant = podium.get(position);
+                      const occupied = occupant && occupant.id !== draft.id;
+                      return <option disabled={Boolean(occupied && !originalMember?.home_position)} key={position} value={position}>{position}º lugar{occupied ? " (ocupado)" : ""}</option>;
+                    })}
+                  </select>
+                </label>
+                <p className="text-xs leading-5 text-acrux-muted [overflow-wrap:anywhere]" id="member-home-position-help">
+                  {swapsPosition
+                    ? `Ao salvar, ${selectedOccupant.name} passa para o ${originalMember?.home_position}º lugar.`
+                    : !originalMember?.home_position && podium.size === 3
+                      ? "O pódio está completo. Remova um destaque para liberar a posição."
+                      : "Escolher uma posição também publica o perfil."}
+                </p>
+              </div>
+            </div>
           </div>
           <button className="button-primary mt-7 w-full sm:w-auto" disabled={isBusy} type="submit">{isSaving ? "Salvando…" : draft.id ? "Salvar alterações" : "Cadastrar integrante"}</button></fieldset>
         </form> : <div className="glass-panel min-w-0 rounded-3xl p-4 sm:p-8"><p className="text-lg font-bold text-white">Acesso de leitura</p><p className="mt-3 max-w-xl text-base leading-7 text-acrux-muted">Sua conta pode consultar a equipe, mas alterações de integrantes exigem uma conta administradora.</p></div>}
