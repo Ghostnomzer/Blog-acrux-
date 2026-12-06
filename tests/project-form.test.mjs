@@ -1,24 +1,62 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { emptyProject, projectPayload, projectToDraft } from "../src/features/admin/project-form-model.ts";
-const valid = () => ({ ...emptyProject(), title: "Projeto de teste", slug: "projeto-teste", category: "CAD" });
+import { emptyProject, insertProjectPhotos, projectPayload, projectToDraft } from "../src/features/admin/project-form-model.ts";
+import { getProjectCategories, getProjectContent } from "../src/features/projects/project-content.ts";
+
+const valid = () => ({ ...emptyProject(), title: "Projeto de teste", slug: "projeto-teste", categories: ["CAD"] });
+
 test("requires a title, category and safe unique identifier", () => {
-  for (const field of ["title", "category", "slug"]) assert.throws(() => projectPayload({ ...valid(), [field]: " " }));
+  assert.throws(() => projectPayload({ ...valid(), title: " " }));
+  assert.throws(() => projectPayload({ ...valid(), categories: [" "] }));
   assert.throws(() => projectPayload({ ...valid(), slug: "../teste" }));
 });
-test("draft defaults and optional fields are normalized without losing multiline content", () => {
-  const payload = projectPayload({ ...valid(), body: " Etapa 1\nEtapa 2 " });
+
+test("normalizes custom categories and preserves multiline content", () => {
+  const draft = {
+    ...valid(),
+    categories: [" CAD ", "cad", "Engenharia"],
+    categoryEntry: " Categoria própria ",
+    blocks: [{ id: "text", type: "text", text: " Etapa 1\nEtapa 2 " }],
+  };
+  const payload = projectPayload(draft);
+  assert.deepEqual(payload.categories, ["CAD", "Engenharia", "Categoria própria"]);
+  assert.equal(payload.category, "CAD");
   assert.equal(payload.is_published, false);
-  assert.equal(payload.season_id, null);
+  assert.equal("season_id" in payload, false);
   assert.equal(payload.cover_path, null);
   assert.equal(payload.description, null);
   assert.equal(payload.body, "Etapa 1\nEtapa 2");
 });
-test("editing preserves existing content, custom category, season and cover", () => {
-  const row = { id: "id", title: "Projeto", slug: "projeto", category: "Categoria própria", description: "Resumo", body: "Texto\ncom linhas", cover_path: "covers/exemplo.png", season_id: "season", is_published: true, created_at: "date", updated_at: "date" };
-  const { id, created_at, updated_at, ...expected } = row;
-  void id; void created_at; void updated_at;
-  assert.deepEqual(projectPayload(projectToDraft(row)), expected);
+
+test("editing a legacy record preserves its category, text and cover without rewriting the season", () => {
+  const row = {
+    id: "id", title: "Projeto", slug: "projeto", category: "Categoria própria", categories: [],
+    description: "Resumo", body: "Texto\ncom linhas", content_blocks: null, cover_path: "covers/exemplo.png",
+    season_id: "season", is_published: true, created_at: "date", updated_at: "date",
+  };
+  const payload = projectPayload(projectToDraft(row));
+  assert.deepEqual(payload.categories, ["Categoria própria"]);
+  assert.deepEqual(payload.content_blocks, [{ type: "text", text: row.body }]);
+  assert.equal(payload.cover_path, row.cover_path);
+  assert.equal(payload.description, row.description);
+  assert.equal("season_id" in payload, false);
   assert.equal(projectPayload({ ...projectToDraft(row), published: false }).is_published, false);
 });
 
+test("multiple photos stay in order at the chosen point in the description", () => {
+  const text = { id: "text", type: "text", text: "Antes\nDepois" };
+  const photos = [
+    { id: "one", type: "image", path: "content/one.png", alt: " Primeira foto " },
+    { id: "two", type: "image", path: "content/two.png", alt: "Segunda foto" },
+  ];
+  const blocks = insertProjectPhotos([text], photos, { id: "text", offset: 6 }, "remaining");
+  const payload = projectPayload({ ...valid(), blocks });
+  assert.deepEqual(getProjectContent(payload), [
+    { type: "text", text: "Antes" },
+    { type: "image", path: photos[0].path, alt: "Primeira foto" },
+    { type: "image", path: photos[1].path, alt: "Segunda foto" },
+    { type: "text", text: "Depois" },
+  ]);
+  assert.equal(payload.body, "Antes\n\nDepois");
+  assert.deepEqual(getProjectCategories(payload), ["CAD"]);
+});
