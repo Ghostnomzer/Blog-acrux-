@@ -153,7 +153,7 @@ test("test email has the pinned recipient, fixed URL and unique test idempotency
   assert.ok(messages[0].body.text.startsWith(`${settings.opening}\n\n`));
   assert.ok(messages[0].body.html.indexOf(settings.opening) < messages[0].body.html.indexOf("<h1"));
   assert.match(messages[0].body.text, /nenhum conteúdo do site foi alterado/);
-  assert.match(messages[0].body.html, /https:\/\/ryan20014737472.github.io\/Blog-acrux-\/admin\/notificacoes\//);
+  assert.match(messages[0].body.html, /https:\/\/ghostnomzer.github.io\/Blog-acrux-\/admin\/notificacoes\//);
   assert.equal(messages[0].request.headers["Idempotency-Key"], "acrux-content-notification-test-test-uuid");
   assert.equal(calls.some(([action]) => action === "claim" || action === "finish"), false);
 });
@@ -188,6 +188,13 @@ test("dispatch claims a bounded batch, sends a detailed escaped change and commi
   assert.deepEqual(calls.find(([action]) => action === "claim"), ["claim", 5]);
   assert.deepEqual(calls.find(([action]) => action === "finish"), ["finish", 15, "claim-a", "resend-message-id", null]);
   const email = messages[0];
+  const panelUrl = "https://ghostnomzer.github.io/Blog-acrux-/admin/notificacoes/";
+  const logoUrl = "https://ghostnomzer.github.io/Blog-acrux-/brand/acrux-logo.jpg";
+  assert.ok(email.body.html.includes(`href="${panelUrl}"`));
+  assert.ok(email.body.html.includes(logoUrl));
+  assert.ok(email.body.text.includes(panelUrl));
+  assert.ok(!email.body.html.includes("ryan20014737472.github.io"));
+  assert.ok(!email.body.text.includes("ryan20014737472.github.io"));
   assert.ok(email.body.text.startsWith(`${settings.opening}\n\n`));
   assert.deepEqual(email.body.to, [ownerEmail]);
   assert.match(email.body.text, /Ana & Bia \(Editor\): publicou/);
@@ -267,9 +274,9 @@ test("origin, method and JSON validation deny requests without any privileged op
   const { handler, send, calls } = setup();
   assert.equal((await send({ action: "status" }, { origin: "https://evil.test", authorization: "Bearer owner-token" })).status, 403);
   assert.equal((await handler(new Request("https://example.test", { method: "GET" }))).status, 405);
-  const preflight = await handler(new Request("https://example.test", { method: "OPTIONS", headers: { origin: "https://ryan20014737472.github.io" } }));
+  const preflight = await handler(new Request("https://example.test", { method: "OPTIONS", headers: { origin: "https://ghostnomzer.github.io" } }));
   assert.equal(preflight.status, 204);
-  assert.equal(preflight.headers.get("access-control-allow-origin"), "https://ryan20014737472.github.io");
+  assert.equal(preflight.headers.get("access-control-allow-origin"), "https://ghostnomzer.github.io");
   for (const body of ["not-json", "[]", "null", "3"]) assert.equal((await handler(new Request("https://example.test", { method: "POST", body }))).status, 400);
   assert.deepEqual(calls, []);
 });

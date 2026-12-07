@@ -52,7 +52,7 @@ interface Dependencies {
   timeoutMs?: number;
 }
 
-const origin = "https://ryan20014737472.github.io";
+const origin = "https://ghostnomzer.github.io";
 const panelUrl = `${origin}/Blog-acrux-/admin/notificacoes/`;
 const mailLogoUrl = `${origin}/Blog-acrux-/brand/acrux-logo.jpg`;
 const mailGold = "#fbf406"; // The accent of the star in the ACRUX logo.
