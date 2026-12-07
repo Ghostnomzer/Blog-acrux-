@@ -146,6 +146,8 @@ export interface Database {
       content_notification_status: { Args: Record<string, never>; Returns: Json };
       list_content_notifications: { Args: { p_limit?: number; p_before_id?: number | null; p_unread_only?: boolean }; Returns: Json };
       mark_content_notifications_read: { Args: { p_ids?: number[] | null }; Returns: number };
+      undo_content_notification: { Args: { p_id: number }; Returns: boolean };
+      recover_editor_changes: { Args: { p_start_id: number; p_end_id?: number; p_selection?: string }; Returns: Json };
       save_post: {
         Args: {
           p_post_id: string | null;

@@ -1,15 +1,18 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { AdminSession } from "@/components/admin/admin-gate";
+import { useAdminConfirm } from "@/components/admin/admin-confirmation-provider";
 import { AdminWorkspace } from "@/components/admin/admin-workspace";
 import { NotificationEmailSettings } from "@/components/admin/notification-email-settings";
 import { refreshContentNotificationStatus, useContentNotificationStatus } from "@/components/admin/use-content-notification-status";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   mergeNotifications, notificationAction, notificationActor, notificationChangeDescription, notificationDate, notificationField, notificationRole,
-  notificationSection, notificationSummary, notificationValue, parseNotificationPage, type ContentNotification, type ContentNotificationStatus,
+  notificationSection, notificationSummary, notificationValue, parseNotificationPage, parseRecoveryPreview, parseRecoveryResult,
+  type ContentNotification, type ContentNotificationStatus,
 } from "@/features/admin/notification-model";
 
 export function NotificationsManager({ session }: { session: AdminSession }) {
@@ -31,12 +34,15 @@ export function NotificationsManager({ session }: { session: AdminSession }) {
 type LoadMode = "refresh" | "more" | "poll";
 
 function NotificationInbox({ session, status, refreshStatus }: { session: AdminSession; status: ContentNotificationStatus; refreshStatus: () => Promise<void> }) {
+  const confirm = useAdminConfirm();
   const [items, setItems] = useState<ContentNotification[]>([]);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [nextCursor, setNextCursor] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [marking, setMarking] = useState<number | "all" | null>(null);
+  const [undoing, setUndoing] = useState<number | null>(null);
+  const [recovering, setRecovering] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const loadRef = useRef<(mode: LoadMode) => Promise<void>>(async () => {});
@@ -145,7 +151,98 @@ function NotificationInbox({ session, status, refreshStatus }: { session: AdminS
     }
   }
 
-  const busy = refreshing || marking !== null;
+  async function undo(item: ContentNotification) {
+    if (markingRef.current || item.undone_at || !item.undo_mode) return;
+    const confirmed = await confirm({
+      title: "Desfazer esta ação?",
+      description: item.undo_mode === "draft"
+        ? `“${item.entity_label}” ficará fora do site e continuará disponível no painel. Alterações vinculadas ao mesmo salvamento também serão revertidas.`
+        : `A ação sobre “${item.entity_label}” e as mudanças vinculadas ao mesmo salvamento serão revertidas se os registros ainda estiverem no estado registrado.`,
+      confirmLabel: "Desfazer ação",
+    });
+    if (!confirmed || !mountedRef.current || markingRef.current) return;
+    markingRef.current = true;
+    setUndoing(item.id);
+    setError(null);
+    setNotice(null);
+    let completed = false;
+    try {
+      const supabase = createSupabaseBrowserClient();
+      if (!supabase) throw new Error("Supabase unavailable");
+      const { data, error: requestError } = await supabase.rpc("undo_content_notification", { p_id: item.id });
+      if (requestError) throw requestError;
+      if (!mountedRef.current) return;
+      completed = true;
+      setItems((previous) => previous.map((entry) => entry.id === item.id ? { ...entry, undone_at: new Date().toISOString() } : entry));
+      setNotice(data ? "Ação desfeita. A reversão foi registrada no histórico." : "Esta ação já foi desfeita.");
+      refreshContentNotificationStatus();
+    } catch (cause) {
+      if (!mountedRef.current) return;
+      const key = typeof cause === "object" && cause && "message" in cause ? cause.message : null;
+      const locked = typeof cause === "object" && cause && "code" in cause && cause.code === "55P03";
+      if (locked) setError("O conteúdo está sendo alterado agora. Aguarde um momento e tente novamente.");
+      else if (key === "undo_conflict") setError("O conteúdo mudou desde este aviso. A reversão foi interrompida para preservar o estado atual.");
+      else if (key === "undo_missing_media") setError("Um arquivo necessário para restaurar esta galeria já foi excluído do acervo.");
+      else if (key === "undo_unavailable" || key === "undo_not_allowed") setError("Esta ação não está disponível para reversão.");
+      else setError("Não foi possível desfazer a ação. O conteúdo atual foi preservado.");
+    } finally {
+      markingRef.current = false;
+      if (mountedRef.current) setUndoing(null);
+    }
+    if (completed && mountedRef.current) await load("poll");
+  }
+
+  async function recover(item: ContentNotification) {
+    if (markingRef.current) return;
+    markingRef.current = true;
+    setRecovering(item.id);
+    setError(null);
+    setNotice(null);
+    let completed = false;
+    try {
+      const supabase = createSupabaseBrowserClient();
+      if (!supabase) throw new Error("Supabase unavailable");
+      const { data, error: previewError } = await supabase.rpc("recover_editor_changes", { p_start_id: item.id });
+      if (previewError) throw previewError;
+      if (!mountedRef.current) return;
+      const preview = parseRecoveryPreview(data);
+      if (!preview.eligible) {
+        setNotice("Nenhum salvamento deste editor pode ser revertido a partir deste aviso.");
+        return;
+      }
+      const unavailable = preview.unavailable ? ` ${preview.unavailable} aviso(s) sem restauração disponível ficarão de fora.` : "";
+      const confirmed = await confirm({
+        title: "Reverter ações do editor?",
+        description: `Foram encontrados ${preview.eligible} salvamento(s) de ${notificationActor(item)} desde o aviso de ${notificationDate(item.occurred_at)}. Mudanças incompatíveis com o estado atual serão preservadas.${unavailable}`,
+        confirmLabel: "Reverter em lote",
+      });
+      if (!confirmed || !mountedRef.current) return;
+      const { data: result, error: recoveryError } = await supabase.rpc("recover_editor_changes", {
+        p_start_id: item.id, p_end_id: preview.endId, p_selection: preview.selection,
+      });
+      if (recoveryError) throw recoveryError;
+      if (!mountedRef.current) return;
+      const { restored, skipped } = parseRecoveryResult(result);
+      const preserved = skipped ? ` ${skipped} salvamento(s) foram preservados por conflito ou indisponibilidade.` : "";
+      setNotice(`${restored} salvamento(s) revertido(s).${preserved}`);
+      completed = true;
+      refreshContentNotificationStatus();
+    } catch (cause) {
+      if (!mountedRef.current) return;
+      const key = typeof cause === "object" && cause && "message" in cause ? cause.message : null;
+      const locked = typeof cause === "object" && cause && "code" in cause && cause.code === "55P03";
+      if (locked) setError("Há outra edição em andamento. O lote foi interrompido. Aguarde e tente novamente.");
+      else if (key === "undo_selection_changed") setError("O histórico mudou desde a prévia. Abra a recuperação novamente para revisar a seleção.");
+      else if (key === "undo_unavailable" || key === "undo_not_allowed") setError("A recuperação deste editor está indisponível.");
+      else setError("A recuperação não foi concluída. Atualize os avisos antes de tentar novamente.");
+    } finally {
+      markingRef.current = false;
+      if (mountedRef.current) setRecovering(null);
+    }
+    if (completed && mountedRef.current) await load("poll");
+  }
+
+  const busy = refreshing || marking !== null || undoing !== null || recovering !== null;
 
   return <section className="mt-6 min-w-0" aria-labelledby="notification-history-title">
     <div className="glass-panel rounded-2xl p-4 sm:p-5">
@@ -160,6 +257,10 @@ function NotificationInbox({ session, status, refreshStatus }: { session: AdminS
         </div>
         <button className="button-secondary w-full sm:ml-auto sm:w-auto" disabled={busy || status.unread_count === 0} onClick={() => void markRead(null)} type="button">{marking === "all" ? "Marcando leitura…" : "Marcar todas como lidas"}</button>
       </div>
+      {session.role === "admin" ? <div className="mt-4 grid gap-2 text-sm leading-6 text-acrux-muted">
+        <p>Para recuperar várias alterações, use “Reverter em lote desde aqui” no primeiro aviso do incidente.</p>
+        <p>Para interromper novas edições dessa conta, altere sua função para Visitante em <Link className="inline-block min-h-11 font-bold text-acrux-cyan-bright underline" href="/admin/usuarios">Usuários</Link>.</p>
+      </div> : null}
       {notice ? <p className="mt-4 text-base leading-7 text-acrux-cyan-bright" role="status">{notice}</p> : null}
       {error ? <div className="mt-4"><p className="text-base leading-7 text-red-200" role="alert">{error}</p><button className="button-secondary mt-3" disabled={busy} onClick={() => void load("refresh")} type="button">Tentar novamente</button></div> : null}
     </div>
@@ -168,13 +269,20 @@ function NotificationInbox({ session, status, refreshStatus }: { session: AdminS
     {!loading && !error && items.length === 0 ? <div className="glass-panel mt-5 rounded-2xl p-5"><p className="font-bold text-white">{unreadOnly ? "Você está em dia." : "Nenhuma alteração registrada ainda."}</p><p className="mt-2 text-base leading-7 text-acrux-muted">{unreadOnly ? "As notificações já lidas continuam disponíveis em Todas." : "As próximas mudanças de conteúdo aparecerão aqui, incluindo o responsável e os detalhes."}</p></div> : null}
 
     <ol className="mt-5 grid min-w-0 gap-4" aria-label="Alterações no site">
-      {items.map((item) => <li className="min-w-0" key={item.id}><NotificationCard item={item} emailConfigured={status.email_configured} disabled={busy} marking={marking === item.id} onRead={() => void markRead(item.id)} /></li>)}
+      {items.map((item) => <li className="min-w-0" key={item.id}><NotificationCard item={item} emailConfigured={status.email_configured} disabled={busy}
+        marking={marking === item.id} onRead={() => void markRead(item.id)}
+        onUndo={() => void undo(item)} undoing={undoing === item.id}
+        onRecover={session.role === "admin" && item.actor_role === "editor" && item.actor_kind === "user" && item.actor_id ? () => void recover(item) : undefined}
+        recovering={recovering === item.id} /></li>)}
     </ol>
     {nextCursor !== null ? <button className="button-secondary mt-5 w-full sm:w-auto" disabled={busy} onClick={() => void load("more")} type="button">{refreshing ? "Carregando…" : "Carregar mais notificações"}</button> : null}
   </section>;
 }
 
-function NotificationCard({ item, emailConfigured, disabled, marking, onRead }: { item: ContentNotification; emailConfigured: boolean; disabled: boolean; marking: boolean; onRead: () => void }) {
+function NotificationCard({ item, emailConfigured, disabled, marking, onRead, onUndo, undoing, onRecover, recovering }: {
+  item: ContentNotification; emailConfigured: boolean; disabled: boolean; marking: boolean; onRead: () => void;
+  onUndo: () => void; undoing: boolean; onRecover?: () => void; recovering: boolean;
+}) {
   const role = notificationRole(item.actor_role);
   const fields = [...new Set(item.changed_fields)];
   const highlights = fields.filter((field) => field !== "id").slice(0, 6);
@@ -211,6 +319,10 @@ function NotificationCard({ item, emailConfigured, disabled, marking, onRead }: 
         <p className="text-xs leading-5 text-acrux-muted [overflow-wrap:anywhere]">Registro: {item.entity_id}. Textos longos podem aparecer como trechos.</p>
       </div>
     </details>
-    {!item.read_at ? <button className="button-secondary mt-4 w-full sm:w-auto" disabled={disabled} onClick={onRead} type="button">{marking ? "Marcando leitura…" : "Marcar como lida"}</button> : null}
+    {!item.read_at || item.undo_mode || item.undone_at || onRecover ? <div className="mt-4 flex flex-wrap items-center gap-2">
+      {!item.read_at ? <button className="button-secondary w-full sm:w-auto" disabled={disabled} onClick={onRead} type="button">{marking ? "Marcando leitura…" : "Marcar como lida"}</button> : null}
+      {item.undone_at ? <p className="text-sm font-semibold text-acrux-muted">Ação desfeita</p> : item.undo_mode ? <button className="button-secondary w-full sm:w-auto" disabled={disabled} onClick={onUndo} type="button">{undoing ? "Desfazendo…" : "Desfazer"}</button> : null}
+      {onRecover ? <button className="button-secondary w-full sm:w-auto" disabled={disabled} onClick={onRecover} type="button">{recovering ? "Processando…" : "Reverter em lote desde aqui"}</button> : null}
+    </div> : null}
   </article>;
 }

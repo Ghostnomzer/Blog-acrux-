@@ -19,6 +19,8 @@ export interface ContentNotification {
   read_at: string | null;
   email_status: "pending" | "sending" | "sent" | "failed" | "disabled";
   email_error: string | null;
+  undo_mode?: "restore" | "draft" | null;
+  undone_at?: string | null;
 }
 
 export interface ContentNotificationStatus {
@@ -33,6 +35,24 @@ export interface ContentNotificationStatus {
 export interface ContentNotificationPage {
   items: ContentNotification[];
   next_cursor: number | null;
+}
+
+export function parseRecoveryPreview(value: unknown) {
+  if (!isRecord(value) || typeof value.end_id !== "number" || !Number.isSafeInteger(value.end_id) ||
+    typeof value.selection !== "string" || !/^[a-f0-9]{64}$/.test(value.selection) ||
+    typeof value.eligible_saves !== "number" || !Number.isSafeInteger(value.eligible_saves) ||
+    typeof value.unavailable_notices !== "number" || !Number.isSafeInteger(value.unavailable_notices)) {
+    throw new Error("Invalid recovery preview");
+  }
+  return { endId: value.end_id, selection: value.selection, eligible: value.eligible_saves, unavailable: value.unavailable_notices };
+}
+
+export function parseRecoveryResult(value: unknown) {
+  if (!isRecord(value) || typeof value.restored_saves !== "number" || !Number.isSafeInteger(value.restored_saves) ||
+    !Array.isArray(value.skipped_notice_ids) || !value.skipped_notice_ids.every(Number.isSafeInteger)) {
+    throw new Error("Invalid recovery result");
+  }
+  return { restored: value.restored_saves, skipped: value.skipped_notice_ids.length };
 }
 
 const sectionLabels: Record<string, string> = {
@@ -155,7 +175,9 @@ export function parseNotificationPage(value: unknown): ContentNotificationPage {
       !nullableString(item.actor_role) || !["user", "system"].includes(String(item.actor_kind)) || !Array.isArray(item.changed_fields) ||
       !item.changed_fields.every((field) => typeof field === "string") || !isRecord(item.before_values) || !isRecord(item.after_values) ||
       !nullableString(item.read_at) || !["pending", "sending", "sent", "failed", "disabled"].includes(String(item.email_status)) ||
-      !nullableString(item.email_error)) throw new Error("Invalid content notification");
+      !nullableString(item.email_error) ||
+      (item.undo_mode != null && item.undo_mode !== "restore" && item.undo_mode !== "draft") ||
+      (item.undone_at !== undefined && !nullableString(item.undone_at))) throw new Error("Invalid content notification");
   }
   return value as unknown as ContentNotificationPage;
 }
