@@ -8,6 +8,15 @@ begin
 end;
 $$;
 
+select pg_temp.assert_result(
+  not exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects'
+    and policyname = 'storage: editors can upload')
+  and exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects'
+    and policyname = 'content media: editors upload images')
+  and exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects'
+    and policyname = 'storage: public assets can be read'),
+  'New uploads must use the private bucket while old public image links still work');
+
 insert into auth.users (id, email) values
   ('98000000-0000-0000-0000-000000000001', 'media-owner@example.invalid'),
   ('98000000-0000-0000-0000-000000000002', 'media-editor@example.invalid'),
