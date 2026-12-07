@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import { compareSponsors, normalizedSponsorTier, sponsorTiers, type SponsorTier } from "@/config/sponsor-tiers";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { getPublicImageUrl } from "@/lib/supabase/storage";
+import { useContentImageUrls } from "@/lib/supabase/use-content-image-url";
 import type { Database } from "@/types/database";
 
 type Sponsor = Database["public"]["Tables"]["sponsors"]["Row"];
@@ -28,13 +28,14 @@ export function SponsorsPreview() {
   }, []);
 
   const supabase = createSupabaseBrowserClient();
+  const logos = useContentImageUrls(supabase, "sponsors", sponsors.map((sponsor) => sponsor.logo_path));
   const groups = sponsorTiers.map((tier) => ({ tier, items: sponsors.filter((sponsor) => normalizedSponsorTier(sponsor.tier) === tier) }))
     .filter((group) => group.items.length > 0);
   const unclassified = sponsors.filter((sponsor) => !normalizedSponsorTier(sponsor.tier));
 
   function sponsorCards(items: Sponsor[], border: string) {
     return <ul className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{items.map((sponsor) => {
-      const logo = supabase ? getPublicImageUrl(supabase, "sponsors", sponsor.logo_path) : null;
+      const logo = sponsor.logo_path ? logos.get(sponsor.logo_path) : null;
       const content = <><div className="flex h-28 items-center justify-center rounded-xl border border-white/10 bg-acrux-navy p-4">{logo ? <Image alt={`Logo de ${sponsor.name}`} className="max-h-full max-w-full object-contain" height={96} loading="lazy" src={logo} unoptimized width={240} /> : <span className="text-center text-lg font-bold text-white">{sponsor.name}</span>}</div><span className="mt-3 block text-sm font-bold text-white">{sponsor.name}</span></>;
       const className = `block h-full rounded-2xl border ${border} bg-white/2 p-3 transition-colors hover:border-cyan-200/45 focus-visible:outline-2 focus-visible:outline-acrux-cyan-bright`;
       return <li key={sponsor.id}>{sponsor.website_url ? <a className={className} href={sponsor.website_url} rel="noopener noreferrer" target="_blank">{content}<span className="sr-only"> (abre em nova aba)</span></a> : <div className={className}>{content}</div>}</li>;

@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 
 import { PlaceholderMedia } from "@/components/ui/placeholder-media";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { getPublicImageUrl } from "@/lib/supabase/storage";
+import { useContentImageUrls } from "@/lib/supabase/use-content-image-url";
 import type { Database } from "@/types/database";
 
 type Gallery = Database["public"]["Tables"]["galleries"]["Row"];
@@ -24,6 +24,7 @@ export function GalleryPreviewCards() {
   }, []);
 
   const client = createSupabaseBrowserClient();
+  const covers = useContentImageUrls(client, "gallery", galleries.map((gallery) => gallery.cover_path));
 
   if (!loaded) return <p aria-live="polite" className="mt-10 text-sm text-acrux-muted">Carregando galeria…</p>;
 
@@ -38,7 +39,7 @@ export function GalleryPreviewCards() {
 
   return <div className="mt-10 grid auto-rows-[8rem] grid-cols-2 gap-3 sm:grid-cols-4 sm:auto-rows-[10rem]">
     {galleries.map((gallery, index) => {
-      const cover = client ? getPublicImageUrl(client, "gallery", gallery.cover_path) : null;
+      const cover = gallery.cover_path ? covers.get(gallery.cover_path) : null;
       return <Link aria-label={`Abrir galeria: ${gallery.title}`} className={`${shapes[index] ?? ""} block h-full min-w-0 focus-visible:rounded-xl`} href="/galeria" key={gallery.id}>
         <div className="group relative h-full overflow-hidden rounded-xl">
           {cover ? <Image alt="" className="h-full w-full object-cover transition-transform duration-500 motion-safe:group-hover:scale-105" fill loading="lazy" sizes="(min-width: 640px) 50vw, 100vw" src={cover} unoptimized /> : <PlaceholderMedia className="h-full min-h-0 px-3" label={`Capa de ${gallery.title} pendente`} />}

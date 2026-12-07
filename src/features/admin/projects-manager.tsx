@@ -12,7 +12,8 @@ import { ProjectForm } from "@/features/admin/project-form";
 import { ProjectRelations } from "@/features/admin/project-relations";
 import { getProjectCategories } from "@/features/projects/project-content";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { getPublicImageUrl, uploadPublicImage, validateImageFile } from "@/lib/supabase/storage";
+import { uploadPublicImage, validateImageFile } from "@/lib/supabase/storage";
+import { useContentImageUrl } from "@/lib/supabase/use-content-image-url";
 import { slugify } from "@/lib/content/slug";
 import { focusAdminEditor } from "@/utils/focus-admin-editor";
 
@@ -25,7 +26,7 @@ export function ProjectsManager({ session }: { session: AdminSession }) {
   const [draft, setDraft] = useState(emptyProject);
   const [baseline, setBaseline] = useState(() => JSON.stringify(emptyProject()));
   const [file, setFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
+  const [localPreview, setLocalPreview] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [status, setStatus] = useState("all");
@@ -42,6 +43,8 @@ export function ProjectsManager({ session }: { session: AdminSession }) {
   const canDelete = session.role === "admin";
   const busy = saving || relationsBusy;
   const dirty = canManage && (file !== null || JSON.stringify(draft) !== baseline);
+  const storedPreview = useContentImageUrl(createSupabaseBrowserClient(), "projects", file ? null : draft.coverPath);
+  const preview = file ? localPreview : storedPreview;
   useAdminDraftProtection({ dirty, busy, discardDescription: "As alterações deste projeto serão descartadas." });
 
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -68,10 +71,11 @@ export function ProjectsManager({ session }: { session: AdminSession }) {
   }, [attempt]);
 
   useEffect(() => {
-    if (file) { const url = URL.createObjectURL(file); setPreview(url); return () => URL.revokeObjectURL(url); }
-    const client = createSupabaseBrowserClient();
-    setPreview(client ? getPublicImageUrl(client, "projects", draft.coverPath) : null);
-  }, [file, draft.coverPath]);
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    setLocalPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
 
 
   async function select(row: ProjectRow | null) {

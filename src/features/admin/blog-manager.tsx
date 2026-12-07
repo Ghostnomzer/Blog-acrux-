@@ -11,7 +11,8 @@ import type { AdminSession } from "@/components/admin/admin-gate";
 import { getPostImagePaths } from "@/features/blog/post-images";
 import { parseTags, slugify } from "@/lib/content/slug";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { getPublicImageUrl, uploadPublicImage, validateImageFile } from "@/lib/supabase/storage";
+import { uploadPublicImage, validateImageFile } from "@/lib/supabase/storage";
+import { useContentImageUrls } from "@/lib/supabase/use-content-image-url";
 import type { PublicationStatus } from "@/types/content";
 import type { Database } from "@/types/database";
 import { focusAdminEditor } from "@/utils/focus-admin-editor";
@@ -118,7 +119,7 @@ export function BlogManager({ session }: BlogManagerProps) {
   const editorLocked = session.role === "editor" && Boolean(savedDraft.id) && savedDraft.status !== "draft";
   const isBusy = isSaving || isUploading || isCreatingCategory;
   const isDirty = JSON.stringify(draft) !== JSON.stringify(savedDraft) || Boolean(newCategoryName.trim());
-  const browserClient = createSupabaseBrowserClient();
+  const imageUrls = useContentImageUrls(createSupabaseBrowserClient(), "blog", draft.imagePaths);
 
   useAdminDraftProtection({ dirty: isDirty, busy: isBusy, discardDescription: "As alterações desta postagem serão descartadas." });
 
@@ -447,7 +448,7 @@ export function BlogManager({ session }: BlogManagerProps) {
               {draft.imagePaths.length ? (
                 <div className="grid min-w-0 gap-4 sm:grid-cols-2">
                   {draft.imagePaths.map((path, index) => {
-                    const imageUrl = browserClient ? getPublicImageUrl(browserClient, "blog", path) : null;
+                    const imageUrl = imageUrls.get(path);
                     const isCover = path === draft.coverPath;
                     return (
                       <div className="rounded-2xl border border-white/10 p-3" key={path}>

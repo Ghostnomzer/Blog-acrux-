@@ -5,7 +5,8 @@ import { useEffect, useId, useRef, useState, type SyntheticEvent } from "react";
 
 import { insertProjectPhotos, type ProjectDraftBlock } from "@/features/admin/project-form-model";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { getPublicImageUrl, validateImageFile } from "@/lib/supabase/storage";
+import { validateImageFile } from "@/lib/supabase/storage";
+import { useContentImageUrl } from "@/lib/supabase/use-content-image-url";
 
 function PhotoPreview({ block }: { block: Extract<ProjectDraftBlock, { type: "image" }> }) {
   const [localUrl, setLocalUrl] = useState<string | null>(null);
@@ -17,8 +18,8 @@ function PhotoPreview({ block }: { block: Extract<ProjectDraftBlock, { type: "im
     return () => URL.revokeObjectURL(url);
   }, [block.file]);
 
-  const client = createSupabaseBrowserClient();
-  const url = block.file ? localUrl : client && getPublicImageUrl(client, "projects", block.path);
+  const storedUrl = useContentImageUrl(createSupabaseBrowserClient(), "projects", block.file ? null : block.path);
+  const url = block.file ? localUrl : storedUrl;
   return url ? <Image src={url} alt={block.alt || "Prévia da foto do projeto"} width={800} height={600} unoptimized className="max-h-64 w-full rounded-xl bg-acrux-navy object-contain" /> : null;
 }
 

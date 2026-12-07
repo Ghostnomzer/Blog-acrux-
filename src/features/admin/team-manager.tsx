@@ -10,7 +10,8 @@ import type { AdminSession } from "@/components/admin/admin-gate";
 import { ConfirmationDialog, type ConfirmationRequest } from "@/components/admin/confirmation-dialog";
 import { slugify } from "@/lib/content/slug";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { getPublicImageUrl, uploadPublicImage } from "@/lib/supabase/storage";
+import { uploadPublicImage } from "@/lib/supabase/storage";
+import { useContentImageUrl } from "@/lib/supabase/use-content-image-url";
 import type { Database } from "@/types/database";
 import { focusAdminEditor } from "@/utils/focus-admin-editor";
 
@@ -76,6 +77,8 @@ export function TeamManager({ session }: TeamManagerProps) {
   const [areaOrders, setAreaOrders] = useState<Record<string, string>>({});
   const [newArea, setNewArea] = useState("");
   const [draft, setDraft] = useState<TeamDraft>(emptyDraft);
+  const [originalMember, setOriginalMember] = useState<TeamMemberRow | null>(null);
+  const [memberStale, setMemberStale] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -87,8 +90,8 @@ export function TeamManager({ session }: TeamManagerProps) {
   const canManage = session.role === "admin" || session.role === "editor";
   const canDelete = session.role === "admin";
   const isBusy = isSaving || isUploading || isSavingAreas;
-  const originalMember = members.find((member) => member.id === draft.id);
   const memberDirty = canManage && JSON.stringify(draft) !== JSON.stringify(originalMember ? toDraft(originalMember) : emptyDraft);
+  const latestMember = memberStale ? members.find((member) => member.id === originalMember?.id && member.updated_at !== originalMember.updated_at) : null;
   const areasDirty = areas.some((area) => areaOrders[area.name] !== String(area.display_order)) || Boolean(newArea.trim());
   useAdminDraftProtection({ dirty: memberDirty || (canManage && areasDirty), busy: isBusy, discardDescription: "As alterações deste integrante e das áreas da equipe serão descartadas." });
   const podium = new Map(members.map((member) => [member.home_position, member]));
@@ -96,7 +99,7 @@ export function TeamManager({ session }: TeamManagerProps) {
   const selectedOccupant = podium.get(draft.homePosition);
   const swapsPosition = selectedOccupant && selectedOccupant.id !== draft.id;
   const browserClient = createSupabaseBrowserClient();
-  const photoUrl = browserClient ? getPublicImageUrl(browserClient, "avatars", draft.photoPath) : null;
+  const photoUrl = useContentImageUrl(browserClient, "avatars", draft.photoPath);
 
   const loadMembers = useCallback(async (preserveAreaOrders = false) => {
     const supabase = createSupabaseBrowserClient();
@@ -235,11 +238,20 @@ export function TeamManager({ session }: TeamManagerProps) {
     }));
   }
 
-  async function selectMember(next: TeamDraft) {
-    if (isBusy) return;
+  async function selectMember(next: TeamMemberRow | null) {
+    if (isBusy || isLoading) return;
     if (memberDirty && !await confirm({ title: "Descartar alterações?", description: "As alterações não salvas deste integrante serão perdidas.", confirmLabel: "Descartar alterações", tone: "danger" })) return;
-    setDraft(next); setError(null); setFeedback(null);
+    setDraft(next ? toDraft(next) : emptyDraft);
+    setOriginalMember(next);
+    setMemberStale(false);
+    setError(null);
+    setFeedback(null);
     focusAdminEditor(editorRef.current);
+  }
+
+  async function refreshStaleMember() {
+    setMemberStale(true);
+    await loadMembers(true);
   }
 
   async function uploadPhoto(event: ChangeEvent<HTMLInputElement>) {
@@ -269,7 +281,7 @@ export function TeamManager({ session }: TeamManagerProps) {
 
   async function saveMember(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canManage || isBusy) return;
+    if (!canManage || isBusy || isLoading || memberStale) return;
 
     const name = draft.name.trim();
     const slug = slugify(draft.slug);
@@ -300,11 +312,21 @@ export function TeamManager({ session }: TeamManagerProps) {
     };
 
     try {
-      const result = draft.id
-        ? await supabase.from("team_members").update(payload).eq("id", draft.id).select().single()
-        : await supabase.from("team_members").insert(payload).select().single();
+      const positionChanged = originalMember && draft.homePosition !== null && draft.homePosition !== originalMember.home_position;
+      const result = !originalMember
+        ? await supabase.from("team_members").insert(payload).select().single()
+        : positionChanged
+          ? await supabase.rpc("update_team_member_podium", {
+            p_member_id: originalMember.id,
+            p_expected_updated_at: originalMember.updated_at,
+            p_expected_occupant_id: swapsPosition ? selectedOccupant.id : null,
+            p_changes: payload,
+          }).single()
+          : await supabase.from("team_members").update(payload).eq("id", originalMember.id).eq("updated_at", originalMember.updated_at).select().single();
       if (result.error || !result.data) {
-        if (result.error?.message.includes("team_members_home_position_key") || result.error?.code === "40P01") {
+        if (originalMember && (result.error?.code === "PGRST116" || result.error?.message === "team_member_stale")) {
+          await refreshStaleMember();
+        } else if (result.error?.message === "team_podium_changed" || result.error?.message.includes("team_members_home_position_key") || result.error?.code === "40P01") {
           await loadMembers(true);
           setError("O pódio foi alterado. Confira as posições e tente salvar novamente.");
         } else {
@@ -313,6 +335,7 @@ export function TeamManager({ session }: TeamManagerProps) {
         return;
       }
       setDraft(toDraft(result.data));
+      setOriginalMember(result.data);
       setFeedback(draft.id ? "Perfil atualizado." : "Integrante cadastrado.");
       await loadMembers(true);
     } catch {
@@ -323,8 +346,8 @@ export function TeamManager({ session }: TeamManagerProps) {
   }
 
   function deleteMember() {
-    if (!draft.id || !canDelete || isBusy) return;
-    const memberId = draft.id;
+    if (!originalMember || !canDelete || isBusy || isLoading || memberStale) return;
+    const member = originalMember;
     setConfirmation({
       title: "Excluir integrante?",
       description: `O perfil de ${draft.name} será excluído definitivamente. A foto enviada continuará no acervo de mídia.`,
@@ -336,12 +359,14 @@ export function TeamManager({ session }: TeamManagerProps) {
         setError(null);
         setIsSaving(true);
         try {
-          const { error: deleteError } = await supabase.from("team_members").delete().eq("id", memberId);
+          const { error: deleteError } = await supabase.from("team_members").delete().eq("id", member.id).eq("updated_at", member.updated_at).select("id").single();
           if (deleteError) {
-            setError("Não foi possível excluir o integrante.");
+            if (deleteError.code === "PGRST116") await refreshStaleMember();
+            else setError("Não foi possível excluir o integrante.");
             return;
           }
           setDraft(emptyDraft);
+          setOriginalMember(null);
           setFeedback("Perfil excluído. A foto enviada permanece guardada no acervo de mídia.");
           await loadMembers(true);
         } finally {
@@ -378,13 +403,13 @@ export function TeamManager({ session }: TeamManagerProps) {
         <aside aria-label="Lista de integrantes" className="glass-panel min-w-0 h-fit scroll-mt-24 rounded-3xl p-4 sm:p-6" ref={listRef} tabIndex={-1}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div><p className="text-lg font-bold text-white">Integrantes</p><p className="mt-1 text-sm text-acrux-muted">{members.length} registro(s)</p></div>
-            {canManage ? <button className="button-secondary min-h-11 px-4" disabled={isBusy} onClick={() => void selectMember(emptyDraft)} type="button">Novo</button> : null}
+            {canManage ? <button className="button-secondary min-h-11 px-4" disabled={isBusy || isLoading} onClick={() => void selectMember(null)} type="button">Novo</button> : null}
           </div>
           <div aria-label="Integrantes cadastrados" className="mt-5 grid min-w-0 gap-2 max-h-[36svh] overflow-y-auto overscroll-contain pr-1 xl:max-h-none xl:overflow-visible xl:pr-0" role="region" tabIndex={0}>
             {isLoading ? <p className="text-sm text-acrux-muted">Carregando equipe…</p> : null}
             {!isLoading && members.length === 0 ? <p className="rounded-2xl border border-dashed border-cyan-200/16 p-4 text-sm leading-6 text-acrux-muted">Nenhum integrante cadastrado ainda.</p> : null}
             {members.map((member) => (
-              <button aria-current={draft.id === member.id ? "true" : undefined} className={draft.id === member.id ? "rounded-2xl border border-cyan-200/32 bg-cyan-300/9 p-4 text-left" : "rounded-2xl border border-white/8 bg-[#020817]/30 p-4 text-left transition-colors hover:border-cyan-200/22"} key={member.id} disabled={isBusy} onClick={() => void selectMember(toDraft(member))} type="button">
+              <button aria-current={draft.id === member.id ? "true" : undefined} className={draft.id === member.id ? "rounded-2xl border border-cyan-200/32 bg-cyan-300/9 p-4 text-left" : "rounded-2xl border border-white/8 bg-[#020817]/30 p-4 text-left transition-colors hover:border-cyan-200/22"} key={member.id} disabled={isBusy || isLoading || (memberStale && draft.id === member.id && !latestMember)} onClick={() => void selectMember(member)} type="button">
                 <div className="flex flex-wrap items-start justify-between gap-3"><p className="min-w-0 break-words font-bold text-white">{member.name}</p><span className="shrink-0 text-xs font-bold text-acrux-cyan-bright">{member.is_published ? "Público" : "Rascunho"}</span></div>
                 <p className="mt-2 break-words text-sm text-acrux-muted">{[member.area, member.role_title].filter(Boolean).join(" · ") || "Área e função não informadas"}</p>
                 {member.home_position ? <p className="mt-2 text-xs font-bold text-acrux-cyan-bright">{member.home_position}º no pódio</p> : null}
@@ -395,7 +420,7 @@ export function TeamManager({ session }: TeamManagerProps) {
 
         {canManage ? <form aria-labelledby="team-editor-title" className="glass-panel min-w-0 rounded-3xl p-4 sm:p-7 scroll-mt-24" onSubmit={saveMember} ref={editorRef} tabIndex={-1}>
         <button className="mb-4 flex min-h-11 items-center rounded-xl border border-white/12 px-4 text-sm font-bold text-acrux-cyan-bright xl:hidden" onClick={() => focusAdminEditor(listRef.current, 1280)} type="button">Voltar à lista</button>
-          <fieldset className="contents" disabled={isBusy}><div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-lg font-bold text-white" id="team-editor-title">{draft.id ? "Editar integrante" : "Novo integrante"}</h2><p className="mt-1 text-sm text-acrux-muted">Use somente informações e fotos aprovadas pela pessoa e pela equipe.</p></div>{draft.id && canDelete ? <button className="min-h-11 rounded-full border border-red-200/20 px-4 py-2 text-sm font-bold text-red-100 transition-colors hover:border-red-200/50" disabled={isBusy} onClick={deleteMember} type="button">Excluir</button> : null}</div>
+          <fieldset className="contents" disabled={isBusy}><div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-lg font-bold text-white" id="team-editor-title">{draft.id ? "Editar integrante" : "Novo integrante"}</h2><p className="mt-1 text-sm text-acrux-muted">Use somente informações e fotos aprovadas pela pessoa e pela equipe.</p></div>{draft.id && canDelete ? <button className="min-h-11 rounded-full border border-red-200/20 px-4 py-2 text-sm font-bold text-red-100 transition-colors hover:border-red-200/50" disabled={isBusy || isLoading || memberStale} onClick={deleteMember} type="button">Excluir</button> : null}</div>
           <div className="mt-7 grid min-w-0 gap-5">
             <label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="member-name">Nome<input className="admin-input" id="member-name" onChange={(event) => updateName(event.target.value)} required value={draft.name} /></label>
             <label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="member-slug">Endereço do perfil<input className="admin-input" id="member-slug" onChange={(event) => setDraft((current) => ({ ...current, slug: slugify(event.target.value) }))} required value={draft.slug} /></label>
@@ -440,7 +465,11 @@ export function TeamManager({ session }: TeamManagerProps) {
               </div>
             </div>
           </div>
-          <button className="button-primary mt-7 w-full sm:w-auto" disabled={isBusy} type="submit">{isSaving ? "Salvando…" : draft.id ? "Salvar alterações" : "Cadastrar integrante"}</button></fieldset>
+          {memberStale ? <div className="mt-6 grid min-w-0 justify-items-start gap-3">
+            <p className="leading-6 text-red-100" role="alert">Este perfil foi alterado ou removido depois que você o abriu. Seus campos ficaram no formulário para consulta.</p>
+            {latestMember ? <button className="button-secondary min-h-11 w-full sm:w-auto" disabled={isLoading} onClick={() => void selectMember(latestMember)} type="button">Carregar versão atual</button> : <button className="button-secondary min-h-11 w-full sm:w-auto" disabled={isLoading} onClick={() => { setError(null); void loadMembers(true); }} type="button">Atualizar lista</button>}
+          </div> : null}
+          <button className="button-primary mt-7 w-full sm:w-auto" disabled={isBusy || isLoading || memberStale} type="submit">{isSaving ? "Salvando…" : draft.id ? "Salvar alterações" : "Cadastrar integrante"}</button></fieldset>
         </form> : <div className="glass-panel min-w-0 rounded-3xl p-4 sm:p-8"><p className="text-lg font-bold text-white">Acesso de leitura</p><p className="mt-3 max-w-xl text-base leading-7 text-acrux-muted">Sua conta pode consultar a equipe, mas alterações de integrantes exigem uma conta administradora.</p></div>}
       </div>
       <ConfirmationDialog busy={isBusy} onCancel={() => setConfirmation(null)} onConfirm={() => void confirmAreaAction()} request={confirmation} />

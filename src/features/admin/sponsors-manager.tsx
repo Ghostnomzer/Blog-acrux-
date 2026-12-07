@@ -10,7 +10,8 @@ import { useAdminConfirm } from "@/components/admin/admin-confirmation-provider"
 import { useAdminDraftProtection } from "@/components/admin/admin-draft-protection";
 import { compareSponsors, normalizedSponsorTier, sponsorTiers } from "@/config/sponsor-tiers";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { getPublicImageUrl, uploadPublicImage } from "@/lib/supabase/storage";
+import { uploadPublicImage } from "@/lib/supabase/storage";
+import { useContentImageUrl } from "@/lib/supabase/use-content-image-url";
 import type { Database } from "@/types/database";
 import { focusAdminEditor } from "@/utils/focus-admin-editor";
 
@@ -37,8 +38,7 @@ export function SponsorsManager({ session }: { session: AdminSession }) {
   const originalSponsor = items.find((item) => item.id === draft.id);
   const dirty = canManage && JSON.stringify(draft) !== JSON.stringify(originalSponsor ? fromRow(originalSponsor) : blank);
   useAdminDraftProtection({ dirty, busy, discardDescription: "As alterações deste patrocinador serão descartadas." });
-  const client = createSupabaseBrowserClient();
-  const logoUrl = client ? getPublicImageUrl(client, "sponsors", draft.logoPath) : null;
+  const logoUrl = useContentImageUrl(createSupabaseBrowserClient(), "sponsors", draft.logoPath);
 
   const load = useCallback(async () => {
     const supabase = createSupabaseBrowserClient();
