@@ -9,7 +9,7 @@ import { PostImage } from "@/features/blog/post-image";
 import { getPostImagePaths } from "@/features/blog/post-images";
 import { publicUrl } from "@/lib/seo/public-metadata";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { getPublicImageUrl } from "@/lib/supabase/storage";
+import { useContentImageUrls } from "@/lib/supabase/use-content-image-url";
 import type { Database } from "@/types/database";
 
 type PostRow = Database["public"]["Tables"]["posts"]["Row"];
@@ -164,6 +164,13 @@ export function BlogIndex() {
   const recentPosts = filteredPosts.filter((post) => post.id !== featuredPost?.id);
   const selectedPost = posts.find((post) => post.slug === selectedPostSlug) ?? null;
   const selectedPostImagePaths = selectedPost ? getPostImagePaths(selectedPost) : [];
+  const imageUrls = useContentImageUrls(browserClient, "blog", [featuredPost?.cover_path, ...selectedPostImagePaths]);
+  const featuredCover = featuredPost?.cover_path ? imageUrls.get(featuredPost.cover_path) : null;
+  const readingCover = selectedPostImagePaths[0] ? imageUrls.get(selectedPostImagePaths[0]) : null;
+  const readingImages = selectedPostImagePaths.slice(1).flatMap((path, index) => {
+    const url = imageUrls.get(path);
+    return url ? [{ path, url, position: index + 2 }] : [];
+  });
 
   useEffect(() => {
     const previousSlug = previousReadingSlugRef.current;
@@ -252,8 +259,8 @@ export function BlogIndex() {
         {!isLoading && !loadError && featuredPost ? (
           <section className={recentPosts.length ? "mt-10 grid items-start gap-6 lg:grid-cols-[minmax(0,1.18fr)_minmax(0,0.82fr)]" : "mt-10 max-w-4xl"} aria-label="Postagens">
             <article className="glass-panel min-w-0 break-words overflow-hidden rounded-3xl">
-              {browserClient && featuredPost.cover_path ? (
-                <PostImage alt="" src={getPublicImageUrl(browserClient, "blog", featuredPost.cover_path) ?? ""} />
+              {featuredCover ? (
+                <PostImage alt="" src={featuredCover} />
               ) : (
                 <div className="placeholder-media min-h-52"><span>Postagem em destaque</span></div>
               )}
@@ -302,18 +309,18 @@ export function BlogIndex() {
             {manualCopyUrl ? <div className="mt-3"><label className="block text-sm font-bold text-white" htmlFor="post-share-link">Link da postagem</label><input className="admin-input mt-2" id="post-share-link" onFocus={(event) => event.currentTarget.select()} readOnly ref={manualCopyInputRef} value={manualCopyUrl} /></div> : null}
             <p className="mt-7 text-sm text-acrux-muted">{formatDate(selectedPost.published_at)} · Equipe ACRUX</p>
             <h2 className="mt-3 max-w-4xl text-2xl font-black tracking-[-0.05em] text-white sm:text-5xl" id="reading-title">{selectedPost.title}</h2>
-            {browserClient && selectedPostImagePaths[0] ? <PostImage alt="" className="mt-7" src={getPublicImageUrl(browserClient, "blog", selectedPostImagePaths[0]) ?? ""} variant="article" /> : null}
+            {readingCover ? <PostImage alt="" className="mt-7" src={readingCover} variant="article" /> : null}
             <p className="mt-7 max-w-3xl text-base leading-7 text-acrux-muted sm:text-lg sm:leading-8">{selectedPost.excerpt}</p>
             <div className="mt-7 max-w-3xl whitespace-pre-wrap text-base leading-8 text-white/88 [overflow-wrap:anywhere]">{selectedPost.body}</div>
-            {browserClient && selectedPostImagePaths.length > 1 ? (
+            {readingImages.length ? (
               <section aria-label="Imagens da postagem" className="mt-8">
                 <h3 className="text-lg font-bold text-white">Imagens da postagem</h3>
                 <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  {selectedPostImagePaths.slice(1).map((path, index) => (
+                  {readingImages.map(({ path, url, position }) => (
                     <PostImage
-                      alt={`Imagem ${index + 2} da postagem ${selectedPost.title}`}
+                      alt={`Imagem ${position} da postagem ${selectedPost.title}`}
                       key={path}
-                      src={getPublicImageUrl(browserClient, "blog", path) ?? ""}
+                      src={url}
                       variant="gallery"
                     />
                   ))}

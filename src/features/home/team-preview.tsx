@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { ArrowLink } from "@/components/ui/arrow-link";
 import { PlaceholderMedia } from "@/components/ui/placeholder-media";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { getPublicImageUrl } from "@/lib/supabase/storage";
+import { useContentImageUrls } from "@/lib/supabase/use-content-image-url";
 import type { Database } from "@/types/database";
 
 type Member = Database["public"]["Tables"]["team_members"]["Row"];
@@ -21,9 +21,10 @@ export function TeamPreviewCards() {
   }, []);
 
   const client = createSupabaseBrowserClient();
+  const photos = useContentImageUrls(client, "avatars", members.map((member) => member.photo_path));
   return <div className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
     {members.map((member) => {
-      const photo = client ? getPublicImageUrl(client, "avatars", member.photo_path) : null;
+      const photo = member.photo_path ? photos.get(member.photo_path) : null;
       return <div className="min-w-0 [overflow-wrap:anywhere]" key={member.id}>
         <article className="glass-panel card-hover group h-full overflow-hidden rounded-2xl">
           {photo ? <img alt={`Retrato de ${member.name}`} className="block aspect-[4/5] w-full object-cover object-[center_25%] transition-transform duration-500 motion-safe:group-hover:scale-105" decoding="async" loading="lazy" src={photo} /> : <PlaceholderMedia className="aspect-[4/5] w-full border-x-0 border-t-0" label={`Foto de ${member.name} pendente`} />}

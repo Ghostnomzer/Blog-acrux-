@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { ArrowLink } from "@/components/ui/arrow-link";
 import { PostImage } from "@/features/blog/post-image";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { getPublicImageUrl } from "@/lib/supabase/storage";
+import { useContentImageUrl } from "@/lib/supabase/use-content-image-url";
 import type { Database } from "@/types/database";
 
 type Post = Pick<Database["public"]["Tables"]["posts"]["Row"], "id" | "slug" | "title" | "excerpt" | "cover_path" | "published_at">;
@@ -35,6 +35,7 @@ export function NewsPreviewCards() {
   }, []);
 
   const client = createSupabaseBrowserClient();
+  const cover = useContentImageUrl(client, "blog", posts[0]?.cover_path);
 
   if (!loaded) return <p aria-live="polite" className="mt-10 text-sm text-acrux-muted">Carregando notícias…</p>;
 
@@ -49,7 +50,6 @@ export function NewsPreviewCards() {
   return <div className="mt-10 grid gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
     {posts.map((post, index) => {
       const postHref = `/blog/?post=${encodeURIComponent(post.slug)}`;
-      const cover = client ? getPublicImageUrl(client, "blog", post.cover_path) : null;
       const date = post.published_at ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "medium" }).format(new Date(post.published_at)) : null;
       return <article className={`glass-panel card-hover overflow-hidden rounded-2xl ${index === 0 ? posts.length === 1 ? "lg:col-span-2" : "lg:row-span-2" : ""}`} key={post.id}>
         {index === 0 && cover ? <PostImage alt="" className="max-h-64 sm:max-h-80" src={cover} /> : null}

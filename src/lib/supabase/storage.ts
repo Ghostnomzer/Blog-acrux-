@@ -3,14 +3,20 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
-const imageExtensions = new Set(["avif", "gif", "jpeg", "jpg", "png", "webp"]);
+const imageMimeTypes = new Map([
+  ["avif", "image/avif"], ["gif", "image/gif"], ["jpeg", "image/jpeg"],
+  ["jpg", "image/jpeg"], ["png", "image/png"], ["webp", "image/webp"],
+]);
+
+export const contentMediaBucket = "content-media";
+export const signedMediaLifetime = 600;
 
 export type ContentBucket = "avatars" | "blog" | "gallery" | "robots" | "projects" | "sponsors";
 
 export function validateImageFile(file: File) {
   const extension = file.name.split(".").pop()?.toLocaleLowerCase("pt-BR") ?? "";
 
-  if (!file.type.startsWith("image/") || !imageExtensions.has(extension)) {
+  if (imageMimeTypes.get(extension) !== file.type) {
     return "Envie uma imagem em JPG, PNG, WebP, GIF ou AVIF.";
   }
 
@@ -37,8 +43,8 @@ export async function uploadPublicImage(
     throw new Error(validationError);
   }
 
-  const path = createStoragePath(prefix, file);
-  const { error } = await supabase.storage.from(bucket).upload(path, file, {
+  const path = `private/${bucket}/${createStoragePath(prefix, file)}`;
+  const { error } = await supabase.storage.from(contentMediaBucket).upload(path, file, {
     contentType: file.type,
     upsert: false,
   });
@@ -55,7 +61,25 @@ export function getPublicImageUrl(
   bucket: ContentBucket,
   path: string | null,
 ) {
-  if (!path) return null;
+  if (!path || path.startsWith("private/")) return null;
   return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;
+}
+
+export function isPrivateContentImage(bucket: ContentBucket, path: string) {
+  return path.startsWith(`private/${bucket}/`);
+}
+
+export async function removeContentImages(supabase: SupabaseClient<Database>, bucket: ContentBucket, paths: string[]) {
+  const publicPaths: string[] = [];
+  const privatePaths: string[] = [];
+  for (const path of new Set(paths)) {
+    if (isPrivateContentImage(bucket, path)) privatePaths.push(path);
+    else if (!path.startsWith("private/")) publicPaths.push(path);
+  }
+  const results = await Promise.all([
+    privatePaths.length ? supabase.storage.from(contentMediaBucket).remove(privatePaths) : null,
+    publicPaths.length ? supabase.storage.from(bucket).remove(publicPaths) : null,
+  ]);
+  return { error: results.find((result) => result?.error)?.error ?? null };
 }
 

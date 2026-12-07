@@ -12,7 +12,8 @@ import { RobotForm } from "@/features/admin/robot-form";
 import { RobotMembers } from "@/features/admin/robot-members";
 import type { SeasonOption } from "@/features/admin/competition-form-model";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { getPublicImageUrl, uploadPublicImage, validateImageFile } from "@/lib/supabase/storage";
+import { uploadPublicImage, validateImageFile } from "@/lib/supabase/storage";
+import { useContentImageUrl } from "@/lib/supabase/use-content-image-url";
 import { slugify } from "@/lib/content/slug";
 import { focusAdminEditor } from "@/utils/focus-admin-editor";
 
@@ -26,7 +27,7 @@ export function RobotsManager({ session }: { session: AdminSession }) {
   const [draft, setDraft] = useState(emptyRobot);
   const [baseline, setBaseline] = useState(() => JSON.stringify(emptyRobot()));
   const [file, setFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
+  const [localPreview, setLocalPreview] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
   const [loading, setLoading] = useState(true);
@@ -42,6 +43,8 @@ export function RobotsManager({ session }: { session: AdminSession }) {
   const canDelete = session.role === "admin";
   const busy = saving || relationsBusy;
   const dirty = canManage && (file !== null || JSON.stringify(draft) !== baseline);
+  const storedPreview = useContentImageUrl(createSupabaseBrowserClient(), "robots", file ? null : draft.coverPath);
+  const preview = file ? localPreview : storedPreview;
   useAdminDraftProtection({ dirty, busy, discardDescription: "As alterações deste robô serão descartadas." });
 
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -70,10 +73,11 @@ export function RobotsManager({ session }: { session: AdminSession }) {
   }, [attempt]);
 
   useEffect(() => {
-    if (file) { const url = URL.createObjectURL(file); setPreview(url); return () => URL.revokeObjectURL(url); }
-    const client = createSupabaseBrowserClient();
-    setPreview(client ? getPublicImageUrl(client, "robots", draft.coverPath) : null);
-  }, [file, draft.coverPath]);
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    setLocalPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
 
 
   async function select(row: RobotRow | null) {

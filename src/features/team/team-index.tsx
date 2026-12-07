@@ -7,7 +7,7 @@ import { ArrowLink } from "@/components/ui/arrow-link";
 import { PlaceholderMedia } from "@/components/ui/placeholder-media";
 import { groupTeamMembers } from "@/lib/team/group-members";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { getPublicImageUrl } from "@/lib/supabase/storage";
+import { useContentImageUrls } from "@/lib/supabase/use-content-image-url";
 import type { Database } from "@/types/database";
 
 type TeamMemberRow = Database["public"]["Tables"]["team_members"]["Row"];
@@ -47,6 +47,7 @@ export function TeamIndex() {
     void loadMembers();
   }, []);
 
+  const photos = useContentImageUrls(browserClient, "avatars", members.map((member) => member.photo_path));
   const groups = groupTeamMembers(members, areas);
 
   return (
@@ -62,7 +63,7 @@ export function TeamIndex() {
         {!isLoading && !loadError && groups.length ? <div className="mt-12 space-y-14">{groups.map((group) => <section aria-label={`Integrantes de ${group.name}`} key={group.name}>
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-l-2 border-acrux-cyan-bright pl-4 sm:pl-5"><h2 className="text-2xl font-bold tracking-[-0.035em] text-white">{group.name}</h2><p className="text-sm text-acrux-muted">{group.members.length} {group.members.length === 1 ? "integrante" : "integrantes"}</p></div>
           <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{group.members.map((member, index) => {
-          const photoUrl = browserClient ? getPublicImageUrl(browserClient, "avatars", member.photo_path) : null;
+          const photoUrl = member.photo_path ? photos.get(member.photo_path) : null;
           return <motion.article className="glass-panel card-hover group overflow-hidden rounded-2xl" initial={reduceMotion ? false : { opacity: 0, y: 14 }} key={member.id} transition={{ delay: reduceMotion ? 0 : index * 0.05, duration: 0.35 }} whileInView={reduceMotion ? undefined : { opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }}>
             {photoUrl ? <img alt={`Retrato de ${member.name}`} className="block aspect-[4/5] w-full object-cover object-[center_25%] transition-transform duration-500 motion-safe:group-hover:scale-105" decoding="async" loading="lazy" src={photoUrl} /> : <PlaceholderMedia className="aspect-[4/5] w-full border-x-0 border-t-0" label={`Foto de ${member.name} pendente`} />}
             <div className="p-5"><h3 className="text-xl font-bold text-white">{member.name}</h3>{member.role_title ? <p className="mt-2 text-sm font-bold text-white/78">{member.role_title}</p> : null}{member.short_bio ? <p className="mt-3 text-sm leading-6 text-acrux-muted">{member.short_bio}</p> : null}</div>

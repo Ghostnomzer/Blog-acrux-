@@ -148,6 +148,10 @@ export interface Database {
       mark_content_notifications_read: { Args: { p_ids?: number[] | null }; Returns: number };
       undo_content_notification: { Args: { p_id: number }; Returns: boolean };
       recover_editor_changes: { Args: { p_start_id: number; p_end_id?: number; p_selection?: string }; Returns: Json };
+      update_team_member_podium: {
+        Args: { p_member_id: string; p_expected_updated_at: string; p_expected_occupant_id: string | null; p_changes: Json };
+        Returns: Database["public"]["Tables"]["team_members"]["Row"][];
+      };
       save_post: {
         Args: {
           p_post_id: string | null;

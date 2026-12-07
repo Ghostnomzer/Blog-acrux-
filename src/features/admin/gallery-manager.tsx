@@ -9,7 +9,8 @@ import { useAdminDraftProtection } from "@/components/admin/admin-draft-protecti
 import type { AdminSession } from "@/components/admin/admin-gate";
 import { slugify } from "@/lib/content/slug";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { getPublicImageUrl, uploadPublicImage } from "@/lib/supabase/storage";
+import { removeContentImages, uploadPublicImage } from "@/lib/supabase/storage";
+import { useContentImageUrl, useContentImageUrls } from "@/lib/supabase/use-content-image-url";
 import type { Database } from "@/types/database";
 import { focusAdminEditor } from "@/utils/focus-admin-editor";
 
@@ -18,7 +19,6 @@ type GalleryImageRow = Database["public"]["Tables"]["gallery_images"]["Row"];
 
 interface GalleryDraft {
   category: string;
-  coverPath: string | null;
   description: string;
   id: string | null;
   isPublished: boolean;
@@ -33,7 +33,6 @@ const emptyDraft: GalleryDraft = {
   slug: "",
   category: "",
   description: "",
-  coverPath: null,
   isPublished: false,
   isHomeFeatured: false,
 };
@@ -45,7 +44,6 @@ function toDraft(gallery: GalleryRow): GalleryDraft {
     slug: gallery.slug,
     category: gallery.category ?? "",
     description: gallery.description ?? "",
-    coverPath: gallery.cover_path,
     isPublished: gallery.is_published,
     isHomeFeatured: gallery.is_home_featured,
   };
@@ -63,7 +61,22 @@ interface ImageEditorProps {
   onDeleted: (image: GalleryImageRow, warning: string | null) => Promise<void>;
   onStateChange: (imageId: string, state: { busy: boolean; dirty: boolean } | null) => void;
   onUpdated: (image: GalleryImageRow) => void;
-  publicUrl: string;
+  publicUrl: string | null;
+}
+
+const galleryConflict = "O álbum foi alterado ou removido em outra sessão. Suas alterações continuam no formulário. Selecione o álbum novamente para abrir a versão atual.";
+const imageConflict = "A imagem foi alterada ou removida em outra sessão. Suas alterações continuam no formulário. Selecione o álbum novamente para abrir a versão atual.";
+
+function imageSnapshot(image: GalleryImageRow) {
+  return {
+    id: image.id,
+    gallery_id: image.gallery_id,
+    storage_bucket: image.storage_bucket,
+    storage_path: image.storage_path,
+    created_at: image.created_at,
+    alt_text: image.alt_text,
+    display_order: image.display_order,
+  };
 }
 
 function GalleryImageEditor({ image, canDelete, locked, onDeleted, onStateChange, onUpdated, publicUrl }: ImageEditorProps) {
@@ -102,13 +115,18 @@ function GalleryImageEditor({ image, canDelete, locked, onDeleted, onStateChange
     setError(null);
     setIsSaving(true);
     try {
-      const { data, error: updateError } = await supabase
+      const update = supabase
         .from("gallery_images")
         .update({ alt_text: trimmedAlt, caption: caption.trim() || null, display_order: numericOrder(displayOrder) })
-        .eq("id", image.id)
+        .match(imageSnapshot(image));
+      const { data, error: updateError } = await (image.caption === null ? update.is("caption", null) : update.eq("caption", image.caption))
         .select()
-        .single();
-      if (updateError || !data) throw updateError ?? new Error("Imagem não encontrada.");
+        .maybeSingle();
+      if (updateError) throw updateError;
+      if (!data) {
+        setError(imageConflict);
+        return;
+      }
       onUpdated(data);
     } catch {
       setError("Não foi possível atualizar os dados da imagem.");
@@ -125,16 +143,28 @@ function GalleryImageEditor({ image, canDelete, locked, onDeleted, onStateChange
     setError(null);
     setIsSaving(true);
     try {
-      const { error: deleteRecordError } = await supabase.from("gallery_images").delete().eq("id", image.id);
+      const remove = supabase
+        .from("gallery_images")
+        .delete()
+        .match(imageSnapshot(image));
+      const { data, error: deleteRecordError } = await (image.caption === null ? remove.is("caption", null) : remove.eq("caption", image.caption))
+        .select()
+        .maybeSingle();
       if (deleteRecordError) throw deleteRecordError;
+      if (!data) {
+        setError(imageConflict);
+        return;
+      }
       let warning: string | null = null;
       try {
-        const { error: removeFileError } = await supabase.storage.from("gallery").remove([image.storage_path]);
+        const { error: removeFileError } = data.storage_bucket === "gallery"
+          ? await removeContentImages(supabase, "gallery", [data.storage_path])
+          : { error: null };
         if (removeFileError) throw removeFileError;
       } catch {
         warning = "A imagem saiu da galeria, mas o arquivo não pôde ser removido do acervo.";
       }
-      await onDeleted(image, warning);
+      await onDeleted(data, warning);
     } catch {
       setError("Não foi possível excluir a imagem.");
     } finally {
@@ -144,7 +174,7 @@ function GalleryImageEditor({ image, canDelete, locked, onDeleted, onStateChange
 
   return (
     <article className="min-w-0 rounded-2xl border border-white/10 bg-[#020817]/34 p-4">
-      <img alt={image.alt_text} className="aspect-[4/3] w-full rounded-xl border border-white/10 bg-acrux-navy/40 object-contain" src={publicUrl} />
+      {publicUrl ? <img alt={image.alt_text} className="aspect-[4/3] w-full rounded-xl border border-white/10 bg-acrux-navy/40 object-contain" src={publicUrl} /> : null}
       <form className="mt-4 grid min-w-0 gap-3" onSubmit={saveImage}>
         <fieldset className="contents" disabled={isSaving || locked}>
         <label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor={`image-alt-${image.id}`}>Texto alternativo<input className="admin-input" id={`image-alt-${image.id}`} onChange={(event) => setAltText(event.target.value)} required value={altText} /></label>
@@ -168,6 +198,7 @@ export function GalleryManager({ session }: GalleryManagerProps) {
   const [galleries, setGalleries] = useState<GalleryRow[]>([]);
   const [images, setImages] = useState<GalleryImageRow[]>([]);
   const [draft, setDraft] = useState<GalleryDraft>(emptyDraft);
+  const [originalGallery, setOriginalGallery] = useState<GalleryRow | null>(null);
   const [imageAltText, setImageAltText] = useState("");
   const [imageCaption, setImageCaption] = useState("");
   const [imageOrder, setImageOrder] = useState("0");
@@ -186,7 +217,6 @@ export function GalleryManager({ session }: GalleryManagerProps) {
   const canManage = session.role === "admin" || session.role === "editor";
   const canDelete = session.role === "admin";
   const isBusy = isSaving || isImageLoading || Object.values(imageStates).some((state) => state.busy);
-  const originalGallery = galleries.find((gallery) => gallery.id === draft.id);
   const isDirty = (canManage && JSON.stringify(draft) !== JSON.stringify(originalGallery ? toDraft(originalGallery) : emptyDraft))
     || Object.values(imageStates).some((state) => state.dirty)
     || Boolean(imageAltText || imageCaption || imageOrder !== imageOrderBaseline);
@@ -194,7 +224,9 @@ export function GalleryManager({ session }: GalleryManagerProps) {
   const homeFeaturedCount = galleries.filter((gallery) => gallery.is_home_featured).length;
   const homeSlotAvailable = draft.isHomeFeatured || homeFeaturedCount < 6;
   const browserClient = createSupabaseBrowserClient();
-  const coverUrl = browserClient ? getPublicImageUrl(browserClient, "gallery", draft.coverPath) : null;
+  const displayedGallery = galleries.find((gallery) => gallery.id === draft.id) ?? originalGallery;
+  const coverUrl = useContentImageUrl(browserClient, "gallery", displayedGallery?.cover_path ?? null);
+  const imageUrls = useContentImageUrls(browserClient, "gallery", images.map((image) => image.storage_path));
 
   const loadGalleries = useCallback(async () => {
     const supabase = createSupabaseBrowserClient();
@@ -267,10 +299,16 @@ export function GalleryManager({ session }: GalleryManagerProps) {
     });
   }, []);
 
-  async function selectGallery(next: GalleryDraft) {
+  async function selectGallery(next: GalleryRow | null) {
     if (isBusy) return;
     if (isDirty && !await confirm({ title: "Descartar alterações?", description: "As alterações não salvas deste álbum ou de suas imagens serão perdidas.", confirmLabel: "Descartar alterações", tone: "danger" })) return;
-    setDraft(next);
+    setOriginalGallery(next);
+    setDraft(next ? toDraft(next) : emptyDraft);
+    if (next && next.id === draft.id) {
+      setImages([]);
+      setImageStates({});
+      void loadImages(next.id);
+    }
     setImageAltText(""); setImageCaption(""); setImageOrder("0"); setImageOrderBaseline("0");
     setError(null); setFeedback(null);
     focusAdminEditor(editorRef.current);
@@ -280,12 +318,22 @@ export function GalleryManager({ session }: GalleryManagerProps) {
     const supabase = createSupabaseBrowserClient();
     if (!supabase) return;
     let refreshFailed = false;
+    let changedElsewhere = false;
     try {
       const { data, error: refreshError } = await supabase.from("galleries").select("*").eq("id", image.gallery_id).single();
       if (refreshError || !data) throw refreshError ?? new Error("Álbum não encontrado.");
       if (selectedGalleryId.current === image.gallery_id) {
-        setDraft((current) => ({ ...current, coverPath: data.cover_path }));
         setGalleries((current) => current.map((gallery) => gallery.id === data.id ? data : gallery));
+        // A local cover repair can advance the version without discarding edits
+        // as long as the album's editable fields still match the opened version.
+        if (originalGallery?.id === data.id && (
+          originalGallery.updated_at === data.updated_at ||
+          (originalGallery.cover_path === image.storage_path && JSON.stringify(toDraft(originalGallery)) === JSON.stringify(toDraft(data)))
+        )) {
+          setOriginalGallery(data);
+        } else {
+          changedElsewhere = true;
+        }
       }
     } catch {
       refreshFailed = true;
@@ -295,8 +343,9 @@ export function GalleryManager({ session }: GalleryManagerProps) {
         setImages((current) => current.filter((item) => item.id !== image.id));
       }
     }
-    setError(warning ?? (refreshFailed ? "A imagem foi excluída, mas não foi possível atualizar a capa. Recarregue o álbum." : null));
-    if (!warning && !refreshFailed) setFeedback("Imagem excluída. A capa do álbum foi atualizada.");
+    const refreshWarning = refreshFailed ? "A imagem foi excluída, mas não foi possível atualizar a capa. Recarregue o álbum." : null;
+    setError([warning, refreshWarning, changedElsewhere ? galleryConflict : null].filter(Boolean).join(" ") || null);
+    if (!warning && !refreshFailed && !changedElsewhere) setFeedback("Imagem excluída. A capa do álbum foi atualizada.");
   }
 
   function updateTitle(title: string) {
@@ -309,7 +358,7 @@ export function GalleryManager({ session }: GalleryManagerProps) {
 
   async function saveGallery(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canManage || isBusy) return;
+    if (!canManage || isBusy || (draft.id && draft.id !== originalGallery?.id)) return;
 
     const title = draft.title.trim();
     const slug = slugify(draft.slug);
@@ -329,18 +378,24 @@ export function GalleryManager({ session }: GalleryManagerProps) {
       slug,
       category: draft.category.trim() || null,
       description: draft.description.trim() || null,
-      cover_path: draft.coverPath,
       is_published: draft.isPublished,
       is_home_featured: draft.isHomeFeatured,
     };
     try {
-      const result = draft.id
-        ? await supabase.from("galleries").update(payload).eq("id", draft.id).select().single()
+      const result = originalGallery
+        ? await supabase.from("galleries").update(payload).eq("id", originalGallery.id)
+          .eq("updated_at", originalGallery.updated_at).select().maybeSingle()
         : await supabase.from("galleries").insert(payload).select().single();
-      if (result.error || !result.data) {
-        setError(result.error?.code === "23505" ? "Esse endereço de álbum já está em uso." : "Não foi possível salvar o álbum.");
+      if (result.error) {
+        setError(result.error.code === "23505" ? "Esse endereço de álbum já está em uso." : "Não foi possível salvar o álbum.");
         return;
       }
+      if (!result.data) {
+        await loadGalleries();
+        setError(galleryConflict);
+        return;
+      }
+      setOriginalGallery(result.data);
       setDraft(toDraft(result.data));
       setFeedback(draft.id ? "Álbum atualizado." : "Álbum criado. Agora você pode enviar imagens.");
       await loadGalleries();
@@ -392,16 +447,21 @@ export function GalleryManager({ session }: GalleryManagerProps) {
       if (insertError || !data) throw insertError ?? new Error("Não foi possível salvar a imagem.");
       imageSaved = true;
 
-      if (!draft.coverPath && canManage) {
+      if (canManage && originalGallery?.id === galleryId && originalGallery.cover_path === null) {
         const { data: updatedGallery, error: coverError } = await supabase
           .from("galleries")
           .update({ cover_path: path })
           .eq("id", galleryId)
+          .eq("updated_at", originalGallery.updated_at)
+          .is("cover_path", null)
           .select()
-          .single();
+          .maybeSingle();
 
         if (!coverError && updatedGallery) {
-          setDraft((current) => current.id === galleryId ? { ...current, coverPath: updatedGallery.cover_path } : current);
+          setOriginalGallery(updatedGallery);
+          setGalleries((current) => current.map((gallery) => gallery.id === updatedGallery.id ? updatedGallery : gallery));
+        } else if (!coverError) {
+          setError(`A imagem foi adicionada. ${galleryConflict}`);
         } else {
           setError("A imagem foi adicionada, mas não foi possível definir a capa. Recarregue o álbum e tente novamente.");
         }
@@ -425,7 +485,7 @@ export function GalleryManager({ session }: GalleryManagerProps) {
             setError("A imagem foi registrada, mas a confirmação do envio falhou. Recarregue o álbum antes de tentar novamente.");
             return;
           }
-          const { error: cleanupError } = await supabase.storage.from("gallery").remove([uploadedPath]);
+          const { error: cleanupError } = await removeContentImages(supabase, "gallery", [uploadedPath]);
           if (cleanupError) throw cleanupError;
         } catch {
           cleanupWarning = " O arquivo enviado permaneceu no acervo, sem vínculo com o álbum.";
@@ -438,19 +498,26 @@ export function GalleryManager({ session }: GalleryManagerProps) {
   }
 
   async function deleteGallery() {
-    if (!draft.id || !canDelete || isBusy || !await confirm({ title: `Excluir o álbum “${draft.title}”?`, description: "O álbum e seus registros de imagens serão removidos. Esta ação não pode ser desfeita.", confirmLabel: "Excluir álbum", tone: "danger" })) return;
+    if (!originalGallery || !canDelete || isBusy || !await confirm({ title: `Excluir o álbum “${draft.title}”?`, description: "O álbum e seus registros de imagens serão removidos. Esta ação não pode ser desfeita.", confirmLabel: "Excluir álbum", tone: "danger" })) return;
     const supabase = createSupabaseBrowserClient();
     if (!supabase) return;
 
     setIsSaving(true);
     setError(null);
     try {
-      const { data: storedImages, error: imagesError } = await supabase.from("gallery_images").select("*").eq("gallery_id", draft.id);
+      const { data: storedImages, error: imagesError } = await supabase.from("gallery_images").select("*").eq("gallery_id", originalGallery.id);
       if (imagesError) throw imagesError;
-      const { error: deleteError } = await supabase.from("galleries").delete().eq("id", draft.id);
+      const { data: deletedGallery, error: deleteError } = await supabase.from("galleries").delete().eq("id", originalGallery.id)
+        .eq("updated_at", originalGallery.updated_at).select("id").maybeSingle();
       if (deleteError) throw deleteError;
+      if (!deletedGallery) {
+        await loadGalleries();
+        setError(galleryConflict);
+        return;
+      }
       const paths = (storedImages ?? []).filter((image) => image.storage_bucket === "gallery").map((image) => image.storage_path);
-      const { error: removeError } = paths.length ? await supabase.storage.from("gallery").remove(paths) : { error: null };
+      const { error: removeError } = paths.length ? await removeContentImages(supabase, "gallery", paths) : { error: null };
+      setOriginalGallery(null);
       setDraft(emptyDraft);
       setImages([]);
       setImageAltText(""); setImageCaption(""); setImageOrder("0"); setImageOrderBaseline("0");
@@ -472,8 +539,8 @@ export function GalleryManager({ session }: GalleryManagerProps) {
     >
       <div className="mt-8 grid min-w-0 gap-6 xl:grid-cols-[0.78fr_1.22fr]">
         <aside aria-label="Lista de álbuns" className="glass-panel min-w-0 h-fit scroll-mt-24 rounded-3xl p-4 sm:p-6" ref={listRef} tabIndex={-1}>
-          <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-lg font-bold text-white">Álbuns</p><p className="mt-1 text-sm text-acrux-muted">{galleries.length} registro(s)</p></div>{canManage ? <button className="button-secondary min-h-11 px-4" disabled={isBusy} onClick={() => void selectGallery(emptyDraft)} type="button">Novo</button> : null}</div>
-          <div aria-label="Álbuns cadastrados" className="mt-5 grid min-w-0 gap-2 max-h-[36svh] overflow-y-auto overscroll-contain pr-1 xl:max-h-none xl:overflow-visible xl:pr-0" role="region" tabIndex={0}>{isLoading ? <p className="text-sm text-acrux-muted">Carregando álbuns…</p> : null}{!isLoading && galleries.length === 0 ? <p className="rounded-2xl border border-dashed border-cyan-200/16 p-4 text-sm leading-6 text-acrux-muted">Nenhum álbum cadastrado ainda.</p> : null}{galleries.map((gallery) => <button aria-current={draft.id === gallery.id ? "true" : undefined} className={draft.id === gallery.id ? "rounded-2xl border border-cyan-200/32 bg-cyan-300/9 p-4 text-left" : "rounded-2xl border border-white/8 bg-[#020817]/30 p-4 text-left transition-colors hover:border-cyan-200/22"} key={gallery.id} disabled={isBusy} onClick={() => void selectGallery(toDraft(gallery))} type="button"><div className="flex flex-wrap items-start justify-between gap-3"><p className="min-w-0 break-words font-bold text-white">{gallery.title}</p><span className="shrink-0 text-xs font-bold text-acrux-cyan-bright">{gallery.is_published ? "Público" : "Rascunho"}</span></div><p className="mt-2 break-words text-sm text-acrux-muted">{gallery.category || "Sem categoria"}</p></button>)}</div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-lg font-bold text-white">Álbuns</p><p className="mt-1 text-sm text-acrux-muted">{galleries.length} registro(s)</p></div>{canManage ? <button className="button-secondary min-h-11 px-4" disabled={isBusy} onClick={() => void selectGallery(null)} type="button">Novo</button> : null}</div>
+          <div aria-label="Álbuns cadastrados" className="mt-5 grid min-w-0 gap-2 max-h-[36svh] overflow-y-auto overscroll-contain pr-1 xl:max-h-none xl:overflow-visible xl:pr-0" role="region" tabIndex={0}>{isLoading ? <p className="text-sm text-acrux-muted">Carregando álbuns…</p> : null}{!isLoading && galleries.length === 0 ? <p className="rounded-2xl border border-dashed border-cyan-200/16 p-4 text-sm leading-6 text-acrux-muted">Nenhum álbum cadastrado ainda.</p> : null}{galleries.map((gallery) => <button aria-current={draft.id === gallery.id ? "true" : undefined} className={draft.id === gallery.id ? "rounded-2xl border border-cyan-200/32 bg-cyan-300/9 p-4 text-left" : "rounded-2xl border border-white/8 bg-[#020817]/30 p-4 text-left transition-colors hover:border-cyan-200/22"} key={gallery.id} disabled={isBusy} onClick={() => void selectGallery(gallery)} type="button"><div className="flex flex-wrap items-start justify-between gap-3"><p className="min-w-0 break-words font-bold text-white">{gallery.title}</p><span className="shrink-0 text-xs font-bold text-acrux-cyan-bright">{gallery.is_published ? "Público" : "Rascunho"}</span></div><p className="mt-2 break-words text-sm text-acrux-muted">{gallery.category || "Sem categoria"}</p></button>)}</div>
         </aside>
 
         <div aria-label="Editar álbum e imagens" className="grid min-w-0 scroll-mt-24 gap-6" ref={editorRef} tabIndex={-1}>
@@ -484,7 +551,7 @@ export function GalleryManager({ session }: GalleryManagerProps) {
             <button className="button-primary mt-7 w-full sm:w-auto" disabled={isBusy} type="submit">{isSaving ? "Salvando…" : draft.id ? "Salvar alterações" : "Criar álbum"}</button></fieldset>
           </form> : <div className="glass-panel min-w-0 rounded-3xl p-4 sm:p-8"><p className="text-lg font-bold text-white">Envio de imagens</p><p className="mt-3 text-base leading-7 text-acrux-muted">Selecione um álbum existente para enviar ou organizar as imagens. Criar e publicar álbuns exige uma conta administradora.</p></div>}
 
-          {draft.id ? <section className="glass-panel min-w-0 rounded-3xl p-4 sm:p-7"><div><p className="text-lg font-bold text-white">Imagens de “{draft.title}”</p><p className="mt-1 text-sm text-acrux-muted">Cada imagem precisa de uma descrição para permanecer acessível.</p></div><fieldset className="mt-6 min-w-0 rounded-2xl border border-white/10 bg-[#020817]/28 p-4" disabled={isBusy || isImagesLoading}><div className="grid min-w-0 gap-4"><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="gallery-image-alt">Texto alternativo<input className="admin-input" id="gallery-image-alt" onChange={(event) => setImageAltText(event.target.value)} placeholder="Descreva o que aparece na imagem" value={imageAltText} /></label><div className="grid min-w-0 gap-4 sm:grid-cols-[1fr_9rem]"><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="gallery-image-caption">Legenda<input className="admin-input" id="gallery-image-caption" onChange={(event) => setImageCaption(event.target.value)} value={imageCaption} /></label><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="gallery-image-order">Ordem<input className="admin-input" id="gallery-image-order" inputMode="numeric" min="0" onChange={(event) => setImageOrder(event.target.value)} type="number" value={imageOrder} /></label></div><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="gallery-image-file">Arquivo<input accept="image/avif,image/gif,image/jpeg,image/png,image/webp" className="admin-file-input" disabled={isBusy || isImagesLoading} id="gallery-image-file" onChange={uploadImage} type="file" /></label></div></fieldset><div className="mt-6 grid min-w-0 gap-4 md:grid-cols-2">{images.filter((image) => image.gallery_id === draft.id).map((image) => { const imageUrl = browserClient ? getPublicImageUrl(browserClient, "gallery", image.storage_path) : null; return imageUrl ? <GalleryImageEditor image={image} canDelete={canDelete} key={image.id} locked={isBusy} onDeleted={imageDeleted} onStateChange={updateImageState} onUpdated={(updated) => setImages((current) => current.map((item) => item.id === updated.id ? updated : item).sort((a, b) => a.display_order - b.display_order))} publicUrl={imageUrl} /> : null; })}</div>{isImagesLoading ? <p className="mt-6 text-sm text-acrux-muted" role="status">Carregando imagens…</p> : images.filter((image) => image.gallery_id === draft.id).length === 0 ? <p className="mt-6 text-sm text-acrux-muted">Nenhuma imagem adicionada a este álbum.</p> : null}</section> : null}
+          {draft.id ? <section className="glass-panel min-w-0 rounded-3xl p-4 sm:p-7"><div><p className="text-lg font-bold text-white">Imagens de “{draft.title}”</p><p className="mt-1 text-sm text-acrux-muted">Cada imagem precisa de uma descrição para permanecer acessível.</p></div><fieldset className="mt-6 min-w-0 rounded-2xl border border-white/10 bg-[#020817]/28 p-4" disabled={isBusy || isImagesLoading}><div className="grid min-w-0 gap-4"><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="gallery-image-alt">Texto alternativo<input className="admin-input" id="gallery-image-alt" onChange={(event) => setImageAltText(event.target.value)} placeholder="Descreva o que aparece na imagem" value={imageAltText} /></label><div className="grid min-w-0 gap-4 sm:grid-cols-[1fr_9rem]"><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="gallery-image-caption">Legenda<input className="admin-input" id="gallery-image-caption" onChange={(event) => setImageCaption(event.target.value)} value={imageCaption} /></label><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="gallery-image-order">Ordem<input className="admin-input" id="gallery-image-order" inputMode="numeric" min="0" onChange={(event) => setImageOrder(event.target.value)} type="number" value={imageOrder} /></label></div><label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="gallery-image-file">Arquivo<input accept="image/avif,image/gif,image/jpeg,image/png,image/webp" className="admin-file-input" disabled={isBusy || isImagesLoading} id="gallery-image-file" onChange={uploadImage} type="file" /></label></div></fieldset><div className="mt-6 grid min-w-0 gap-4 md:grid-cols-2">{images.filter((image) => image.gallery_id === draft.id).map((image) => <GalleryImageEditor image={image} canDelete={canDelete} key={image.id} locked={isBusy} onDeleted={imageDeleted} onStateChange={updateImageState} onUpdated={(updated) => setImages((current) => current.map((item) => item.id === updated.id ? updated : item).sort((a, b) => a.display_order - b.display_order))} publicUrl={imageUrls.get(image.storage_path) ?? null} />)}</div>{isImagesLoading ? <p className="mt-6 text-sm text-acrux-muted" role="status">Carregando imagens…</p> : images.filter((image) => image.gallery_id === draft.id).length === 0 ? <p className="mt-6 text-sm text-acrux-muted">Nenhuma imagem adicionada a este álbum.</p> : null}</section> : null}
         </div>
       </div>
       {error ? <p className="mt-6 rounded-2xl border border-red-300/22 bg-red-950/24 px-4 py-3 text-sm text-red-100" role="alert">{error}</p> : null}{feedback ? <p className="mt-6 rounded-2xl border border-cyan-200/18 bg-cyan-300/8 px-4 py-3 text-sm text-acrux-cyan-bright" role="status">{feedback}</p> : null}
