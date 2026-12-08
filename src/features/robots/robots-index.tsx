@@ -1,7 +1,7 @@
 "use client";
 
-import Image from "next/image";
 import { useEffect, useState } from "react";
+import { ContentMediaImage } from "@/components/ui/content-media-image";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useContentImageUrls } from "@/lib/supabase/use-content-image-url";
 import { editableSpecifications, isTextList, type RobotRow } from "@/features/admin/robot-form-model";
@@ -50,7 +50,7 @@ export function RobotsIndex() {
     {!loading && !error ? <section aria-label="Robôs publicados" className="mt-8 grid items-start gap-6 lg:grid-cols-2">{visible.map((robot) => {
       const image = robot.cover_path ? covers.get(robot.cover_path) : null;
       return <article className="glass-panel min-w-0 overflow-hidden rounded-3xl" key={robot.id}>
-      {image ? <Image src={image} alt={`Robô ${robot.name}`} width={1000} height={750} unoptimized className="aspect-[4/3] w-full bg-acrux-navy object-contain" /> : <div className="flex aspect-[4/3] items-center justify-center bg-acrux-blue/20 text-sm text-acrux-muted">Foto ainda não adicionada</div>}
+      {image ? <ContentMediaImage src={image} alt={`Robô ${robot.name}`} width={1000} height={750} sizes="(min-width: 77rem) 36rem, (min-width: 64rem) 48vw, calc(100vw - 2rem)" className="aspect-[4/3] w-full bg-acrux-navy object-contain" /> : <div className="flex aspect-[4/3] items-center justify-center bg-acrux-blue/20 text-sm text-acrux-muted">Foto ainda não adicionada</div>}
       <div className="p-5 sm:p-8"><p className="text-xs font-bold uppercase tracking-widest text-acrux-cyan-bright">{seasons.find((item) => item.id === robot.season_id)?.label ?? "ACRUX ROBOCEP"}</p><h2 className="mt-3 break-words text-2xl font-bold sm:text-3xl">{robot.name}</h2>{robot.description ? <p className="mt-4 whitespace-pre-wrap break-words text-sm leading-7 text-acrux-muted">{robot.description}</p> : null}
         <details className="mt-6 border-t border-white/10 pt-5"><summary className="min-h-11 cursor-pointer py-2 font-bold text-acrux-cyan-bright">Ficha técnica</summary>
           {(["mechanisms", "components"] as const).map((key) => isTextList(robot[key]) && robot[key].length ? <div className="mt-5" key={key}><h3 className="font-bold">{key === "mechanisms" ? "Mecanismos" : "Componentes"}</h3><ul className="mt-2 list-inside list-disc space-y-2 break-words text-sm text-acrux-muted">{robot[key].map((item, index) => <li key={index}>{item}</li>)}</ul></div> : null)}

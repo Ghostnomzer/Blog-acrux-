@@ -1,5 +1,4 @@
-import Image from "next/image";
-
+import { ContentMediaImage } from "@/components/ui/content-media-image";
 import { cn } from "@/utils/cn";
 
 interface PostImageProps {
@@ -13,13 +12,11 @@ export function PostImage({ alt, className, src, variant = "card" }: PostImagePr
   if (variant === "article") {
     return (
       <div className={cn("relative mx-auto aspect-square max-h-[75svh] w-full max-w-4xl overflow-hidden rounded-2xl border border-white/10 bg-acrux-navy/70 sm:aspect-video", className)}>
-        <Image
+        <ContentMediaImage
           alt={alt}
-          className="object-contain object-center"
-          fill
+          className="absolute inset-0 h-full w-full object-contain object-center"
           sizes="(min-width: 1024px) 896px, calc(100vw - 5rem)"
           src={src}
-          unoptimized
         />
       </div>
     );
@@ -33,15 +30,13 @@ export function PostImage({ alt, className, src, variant = "card" }: PostImagePr
       isGallery ? "aspect-[4/3] rounded-2xl border border-white/10" : "aspect-video border-b border-white/10",
       className,
     )}>
-      <Image
+      <ContentMediaImage
         alt={alt}
-        className={isGallery ? "object-contain object-center p-2 sm:p-3" : "object-contain object-center"}
-        fill
+        className={cn("absolute inset-0 h-full w-full object-contain object-center", isGallery && "p-2 sm:p-3")}
         sizes={isGallery
           ? "(min-width: 1024px) 544px, (min-width: 640px) 45vw, calc(100vw - 5rem)"
           : "(min-width: 1024px) 704px, calc(100vw - 2rem)"}
         src={src}
-        unoptimized
       />
     </div>
   );

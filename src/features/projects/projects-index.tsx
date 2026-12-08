@@ -1,7 +1,7 @@
 "use client";
 
-import Image from "next/image";
 import { useEffect, useState } from "react";
+import { ContentMediaImage } from "@/components/ui/content-media-image";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useContentImageUrls } from "@/lib/supabase/use-content-image-url";
 import { getProjectCategories, getProjectContent, type ProjectBlock, type ProjectRow } from "@/features/projects/project-content";
@@ -65,7 +65,7 @@ export function ProjectsIndex() {
       const image = (project.cover_path ? imageUrls.get(project.cover_path) : null)
         ?? (firstPhoto ? imageUrls.get(firstPhoto.path) : null);
       return <article className="glass-panel min-w-0 overflow-hidden rounded-3xl" key={project.id}>
-      {image ? <Image src={image} alt={`Projeto ${project.title}`} width={1000} height={750} unoptimized className="aspect-[4/3] w-full bg-acrux-navy object-contain" /> : <div className="flex aspect-[4/3] items-center justify-center bg-acrux-blue/20 text-sm text-acrux-muted">Foto ainda não adicionada</div>}
+      {image ? <ContentMediaImage src={image} alt={`Projeto ${project.title}`} width={1000} height={750} sizes="(min-width: 77rem) 36rem, (min-width: 64rem) 48vw, calc(100vw - 2rem)" className="aspect-[4/3] w-full bg-acrux-navy object-contain" /> : <div className="flex aspect-[4/3] items-center justify-center bg-acrux-blue/20 text-sm text-acrux-muted">Foto ainda não adicionada</div>}
       <div className="p-5 sm:p-8"><p className="text-xs font-bold uppercase tracking-widest text-acrux-cyan-bright">{seasons.find((item) => item.id === project.season_id)?.label ?? "ACRUX ROBOCEP"}</p><h2 className="mt-3 break-words text-2xl font-bold sm:text-3xl">{project.title}</h2>{project.description ? <p className="mt-4 whitespace-pre-wrap break-words text-sm leading-7 text-acrux-muted">{project.description}</p> : null}
         <ul aria-label="Categorias" className="mt-4 flex min-w-0 flex-wrap gap-2">
           {getProjectCategories(project).map((item) => <li key={item} className="max-w-full rounded-xl border border-cyan-200/20 px-3 py-1 text-sm font-bold text-acrux-cyan-bright [overflow-wrap:anywhere]">{item}</li>)}
@@ -76,7 +76,7 @@ export function ProjectsIndex() {
             {project.content.map((block, index) => {
               if (block.type === "text") return <p key={index} className="whitespace-pre-wrap text-sm leading-7 text-acrux-muted [overflow-wrap:anywhere]">{block.text}</p>;
               const url = imageUrls.get(block.path);
-              return url ? <Image key={index} src={url} alt={block.alt || `Foto do projeto ${project.title}`} width={1000} height={750} unoptimized className="max-h-[70vh] w-full rounded-xl bg-acrux-navy object-contain" /> : null;
+              return url ? <ContentMediaImage key={index} src={url} alt={block.alt || `Foto do projeto ${project.title}`} width={1000} height={750} sizes="(min-width: 77rem) 32rem, (min-width: 64rem) 43vw, (min-width: 40rem) calc(100vw - 6rem), calc(100vw - 4.5rem)" className="max-h-[70vh] w-full rounded-xl bg-acrux-navy object-contain" /> : null;
             })}
           </div>
         </details> : null}

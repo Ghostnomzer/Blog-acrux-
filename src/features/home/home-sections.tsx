@@ -1,4 +1,5 @@
 import { ArrowLink } from "@/components/ui/arrow-link";
+import { getExportedPosts } from "@/features/blog/published-posts";
 import { TeamPreviewCards } from "@/features/home/team-preview";
 import { GalleryPreviewCards } from "@/features/home/gallery-preview";
 import { NewsPreviewCards } from "@/features/home/news-preview";
@@ -25,7 +26,8 @@ function SectionLead({ eyebrow, title, description, href, action }: SectionLeadP
   );
 }
 
-export function NewsPreview() {
+export async function NewsPreview() {
+  const posts = await getExportedPosts();
   return (
     <section className="section section-tight border-y border-white/7 bg-[#06163f]/30">
       <div className="shell">
@@ -36,7 +38,7 @@ export function NewsPreview() {
           href="/blog"
           title="O que acontece na ACRUX, contado pela própria equipe."
         />
-        <NewsPreviewCards />
+        <NewsPreviewCards exportedSlugs={posts.map(({ slug }) => slug)} />
       </div>
     </section>
   );

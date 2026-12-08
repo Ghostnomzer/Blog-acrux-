@@ -1,15 +1,18 @@
 "use client";
 
 import { motion, useReducedMotion } from "motion/react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ArrowLink } from "@/components/ui/arrow-link";
+import { PostArticleContent } from "@/features/blog/post-article-content";
 import { PostImage } from "@/features/blog/post-image";
-import { getPostImagePaths } from "@/features/blog/post-images";
+import { formatPostDate, postPermalink, postReadingHref } from "@/features/blog/post-public";
+import { PostShareLink } from "@/features/blog/post-share-link";
 import { publicUrl } from "@/lib/seo/public-metadata";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { useContentImageUrls } from "@/lib/supabase/use-content-image-url";
+import { useContentImageUrl } from "@/lib/supabase/use-content-image-url";
 import type { Database } from "@/types/database";
 
 type PostRow = Database["public"]["Tables"]["posts"]["Row"];
@@ -20,9 +23,19 @@ interface PublicPost extends PostRow {
   categories: CategoryRow[];
 }
 
-function formatDate(value: string | null) {
-  if (!value) return "Data em atualização";
-  return new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" }).format(new Date(value));
+function PostReadingAction({ slug, hasPermalink, onOpen, featured = false }: {
+  slug: string;
+  hasPermalink: boolean;
+  onOpen: (slug: string, trigger: HTMLButtonElement) => void;
+  featured?: boolean;
+}) {
+  const className = featured
+    ? "button-primary mt-7 w-full sm:w-auto"
+    : "mt-3 inline-flex min-h-11 items-center py-2 text-sm font-bold text-acrux-cyan-bright hover:text-white";
+  const label = featured ? "Ler postagem" : "Ler postagem →";
+  return hasPermalink
+    ? <Link className={className} data-post-slug={slug} href={postPermalink(slug)}>{label}</Link>
+    : <button className={className} data-post-slug={slug} onClick={(event) => onOpen(slug, event.currentTarget)} type="button">{label}</button>;
 }
 
 function PostUrlState({ onChange }: { onChange: (slug: string | null) => void }) {
@@ -36,40 +49,24 @@ function PostUrlState({ onChange }: { onChange: (slug: string | null) => void })
   return null;
 }
 
-export function BlogIndex() {
+export function BlogIndex({ exportedSlugs }: { exportedSlugs: string[] }) {
   const [posts, setPosts] = useState<PublicPost[]>([]);
   const [activeCategory, setActiveCategory] = useState("Todos");
   const [query, setQuery] = useState("");
   const [selectedPostSlug, setSelectedPostSlug] = useState<string | null>(null);
-  const [copyMessage, setCopyMessage] = useState("");
-  const [manualCopyUrl, setManualCopyUrl] = useState<string | null>(null);
-  const [isCopying, setIsCopying] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const reduceMotion = useReducedMotion();
   const browserClient = createSupabaseBrowserClient();
   const readingRef = useRef<HTMLElement>(null);
-  const readingTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const readingTriggerRef = useRef<HTMLElement | null>(null);
   const searchResultsRef = useRef<HTMLParagraphElement>(null);
   const unavailablePostRef = useRef<HTMLElement>(null);
-  const manualCopyInputRef = useRef<HTMLInputElement>(null);
   const previousReadingSlugRef = useRef<string | null>(null);
-  const copyRequestRef = useRef(0);
-
-  const resetCopyFeedback = useCallback(() => {
-    copyRequestRef.current += 1;
-    setCopyMessage("");
-    setManualCopyUrl(null);
-    setIsCopying(false);
-  }, []);
+  const permalinkSlugs = useMemo(() => new Set(exportedSlugs), [exportedSlugs]);
 
   const readPostFromUrl = useCallback((slug: string | null) => {
     setSelectedPostSlug(slug);
-    resetCopyFeedback();
-  }, [resetCopyFeedback]);
-
-  useEffect(() => () => {
-    copyRequestRef.current += 1;
   }, []);
 
   function updatePostUrl(slug: string | null) {
@@ -78,7 +75,6 @@ export function BlogIndex() {
     else url.searchParams.set("post", slug);
     url.hash = "";
     if (url.href !== window.location.href) window.history.pushState(null, "", url);
-    resetCopyFeedback();
   }
 
   function openPost(slug: string, trigger: HTMLButtonElement) {
@@ -163,14 +159,7 @@ export function BlogIndex() {
   const featuredPost = filteredPosts.find((post) => post.is_featured) ?? filteredPosts[0] ?? null;
   const recentPosts = filteredPosts.filter((post) => post.id !== featuredPost?.id);
   const selectedPost = posts.find((post) => post.slug === selectedPostSlug) ?? null;
-  const selectedPostImagePaths = selectedPost ? getPostImagePaths(selectedPost) : [];
-  const imageUrls = useContentImageUrls(browserClient, "blog", [featuredPost?.cover_path, ...selectedPostImagePaths]);
-  const featuredCover = featuredPost?.cover_path ? imageUrls.get(featuredPost.cover_path) : null;
-  const readingCover = selectedPostImagePaths[0] ? imageUrls.get(selectedPostImagePaths[0]) : null;
-  const readingImages = selectedPostImagePaths.slice(1).flatMap((path, index) => {
-    const url = imageUrls.get(path);
-    return url ? [{ path, url, position: index + 2 }] : [];
-  });
+  const featuredCover = useContentImageUrl(browserClient, "blog", featuredPost?.cover_path);
 
   useEffect(() => {
     const previousSlug = previousReadingSlugRef.current;
@@ -183,38 +172,11 @@ export function BlogIndex() {
       return;
     }
     if (isLoading || loadError) return;
-    readingTriggerRef.current = document.querySelector<HTMLButtonElement>(`button[data-post-slug="${CSS.escape(selectedPostSlug)}"]`);
+    readingTriggerRef.current = document.querySelector<HTMLElement>(`[data-post-slug="${CSS.escape(selectedPostSlug)}"]`);
     const target = selectedPost ? readingRef.current : unavailablePostRef.current;
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ behavior: reduceMotion ? "instant" : "smooth", block: "start" });
   }, [isLoading, loadError, reduceMotion, selectedPost, selectedPostSlug]);
-
-  useEffect(() => {
-    if (!manualCopyUrl) return;
-    manualCopyInputRef.current?.focus({ preventScroll: true });
-    manualCopyInputRef.current?.select();
-  }, [manualCopyUrl]);
-
-  async function copyPostLink() {
-    if (!selectedPost) return;
-    const url = publicUrl(`/blog/?post=${encodeURIComponent(selectedPost.slug)}`);
-    const request = ++copyRequestRef.current;
-    setIsCopying(true);
-    setCopyMessage("Copiando link…");
-    setManualCopyUrl(null);
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
-      await navigator.clipboard.writeText(url);
-      if (request !== copyRequestRef.current) return;
-      setCopyMessage("Link copiado.");
-    } catch {
-      if (request !== copyRequestRef.current) return;
-      setManualCopyUrl(url);
-      setCopyMessage("Não foi possível copiar automaticamente. Selecione e copie o link abaixo.");
-    } finally {
-      if (request === copyRequestRef.current) setIsCopying(false);
-    }
-  }
 
   return (
     <main className="section pt-34">
@@ -266,13 +228,13 @@ export function BlogIndex() {
               )}
               <div className="p-5 sm:p-8">
                 <p className="text-xs font-bold uppercase tracking-[0.16em] text-acrux-cyan-bright">Postagem em destaque</p>
-                <p className="mt-4 text-sm text-acrux-muted">{formatDate(featuredPost.published_at)}</p>
+                <p className="mt-4 text-sm text-acrux-muted">{formatPostDate(featuredPost.published_at)}</p>
                 <h2 className="mt-3 text-2xl font-bold tracking-[-0.05em] text-white sm:text-3xl">{featuredPost.title}</h2>
                 <p className="mt-4 max-w-2xl text-base leading-7 text-acrux-muted">{featuredPost.excerpt}</p>
                 <div className="mt-5 flex flex-wrap gap-2">
                   {featuredPost.categories.map((category) => <span className="min-w-0 max-w-full rounded-full border border-cyan-200/18 bg-cyan-300/7 px-3 py-1 text-xs font-bold text-acrux-cyan-bright [overflow-wrap:anywhere]" key={category.id}>{category.name}</span>)}
                 </div>
-                <button className="button-primary mt-7 w-full sm:w-auto" data-post-slug={featuredPost.slug} onClick={(event) => openPost(featuredPost.slug, event.currentTarget)} type="button">Ler postagem</button>
+                <PostReadingAction featured slug={featuredPost.slug} hasPermalink={permalinkSlugs.has(featuredPost.slug)} onOpen={openPost} />
               </div>
             </article>
             {recentPosts.length ? <div className="grid min-w-0 content-start gap-4">
@@ -282,7 +244,7 @@ export function BlogIndex() {
                   <p className="text-xs font-bold uppercase tracking-[0.14em] text-acrux-cyan-bright">{post.categories[0]?.name ?? "ACRUX"}</p>
                   <h2 className="mt-2 text-xl font-bold text-white">{post.title}</h2>
                   <p className="mt-2 line-clamp-2 text-sm leading-6 text-acrux-muted">{post.excerpt}</p>
-                  <button className="mt-3 inline-flex min-h-11 items-center py-2 text-sm font-bold text-acrux-cyan-bright hover:text-white" data-post-slug={post.slug} onClick={(event) => openPost(post.slug, event.currentTarget)} type="button">Ler postagem →</button>
+                  <PostReadingAction slug={post.slug} hasPermalink={permalinkSlugs.has(post.slug)} onOpen={openPost} />
                 </article>
               ))}
             </div> : null}
@@ -301,33 +263,11 @@ export function BlogIndex() {
 
         {selectedPost ? (
           <article aria-labelledby="reading-title" className="glass-panel mt-10 min-w-0 scroll-mt-24 break-words rounded-3xl p-5 sm:p-9" id="post-content" ref={readingRef} tabIndex={-1}>
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <button className="inline-flex min-h-11 items-center py-2 text-sm font-bold text-acrux-cyan-bright hover:text-white" onClick={closePost} type="button">← Fechar leitura</button>
-              <button className="button-secondary w-full sm:w-auto" disabled={isCopying} onClick={() => void copyPostLink()} type="button">Copiar link</button>
+              <PostShareLink key={selectedPost.slug} url={publicUrl(postReadingHref(selectedPost.slug, exportedSlugs))} />
             </div>
-            <p aria-live="polite" aria-atomic="true" className={copyMessage ? "mt-3 text-sm leading-6 text-acrux-muted" : "sr-only"} role="status">{copyMessage}</p>
-            {manualCopyUrl ? <div className="mt-3"><label className="block text-sm font-bold text-white" htmlFor="post-share-link">Link da postagem</label><input className="admin-input mt-2" id="post-share-link" onFocus={(event) => event.currentTarget.select()} readOnly ref={manualCopyInputRef} value={manualCopyUrl} /></div> : null}
-            <p className="mt-7 text-sm text-acrux-muted">{formatDate(selectedPost.published_at)} · Equipe ACRUX</p>
-            <h2 className="mt-3 max-w-4xl text-2xl font-black tracking-[-0.05em] text-white sm:text-5xl" id="reading-title">{selectedPost.title}</h2>
-            {readingCover ? <PostImage alt="" className="mt-7" src={readingCover} variant="article" /> : null}
-            <p className="mt-7 max-w-3xl text-base leading-7 text-acrux-muted sm:text-lg sm:leading-8">{selectedPost.excerpt}</p>
-            <div className="mt-7 max-w-3xl whitespace-pre-wrap text-base leading-8 text-white/88 [overflow-wrap:anywhere]">{selectedPost.body}</div>
-            {readingImages.length ? (
-              <section aria-label="Imagens da postagem" className="mt-8">
-                <h3 className="text-lg font-bold text-white">Imagens da postagem</h3>
-                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  {readingImages.map(({ path, url, position }) => (
-                    <PostImage
-                      alt={`Imagem ${position} da postagem ${selectedPost.title}`}
-                      key={path}
-                      src={url}
-                      variant="gallery"
-                    />
-                  ))}
-                </div>
-              </section>
-            ) : null}
-            <div className="mt-8 flex flex-wrap gap-2">{selectedPost.tags.map((tag) => <span className="min-w-0 max-w-full rounded-full border border-white/12 px-3 py-1.5 text-xs font-bold text-acrux-muted [overflow-wrap:anywhere]" key={tag}>#{tag}</span>)}</div>
+            <PostArticleContent categories={selectedPost.categories.map(({ name }) => name)} embedded post={selectedPost} />
           </article>
         ) : null}
 

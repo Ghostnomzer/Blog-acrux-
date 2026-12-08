@@ -61,6 +61,10 @@ O fundo da abertura usa `src/features/home/hero-southern-cross.tsx`, com as cinc
 
 O site está disponível em https://ghostnomzer.github.io/Blog-acrux-/. O workflow de publicação configura `NEXT_PUBLIC_SITE_URL` com esse endereço e o build usa o caminho base `/Blog-acrux-`.
 
+O build gera `/blog/<slug>/` para as matérias que estão publicadas no Supabase, com metadados para compartilhamento e entrada no sitemap. O GitHub verifica mudanças no conteúdo a cada 30 minutos e publica uma nova versão quando necessário. Os links `/blog/?post=<slug>` continuam funcionando, inclusive para matérias que ainda aguardam o próximo deploy. A página estática de uma matéria retirada do ar sai na próxima publicação do site.
+
+O deploy habilita `NEXT_PUBLIC_SUPABASE_IMAGE_TRANSFORMS` para servir tamanhos responsivos de JPEG e PNG públicos. As imagens privadas continuam usando URLs assinadas. O painel otimiza JPEGs e PNGs compatíveis no navegador antes do envio quando a conversão reduz o tamanho do arquivo.
+
 Endereços inexistentes exibem a página personalizada de `src/app/not-found.tsx`, com a logo original, fundo azul e detalhes dourados. A constelação se desenha continuamente, repetindo a mesma sequência de linhas, pontos e estrelas da página inicial, sem barra de progresso. A sequência compartilhada está em `src/components/animations/constellation-animation.ts` e a apresentação da 404 em `src/components/animations/not-found-logo.tsx`. A imagem original da marca permanece intacta.
 
 O aviso e as ações **Voltar ao início** e **Ir para o blog** ficam disponíveis desde o início, respeitam o caminho base e funcionam também sem JavaScript. A animação é apenas visual, sem espera ou redirecionamento automático, e exibe a marca completa com `prefers-reduced-motion` ou JavaScript desativado. O Next.js exporta `out/404.html`, servido pelo GitHub Pages com status HTTP 404. A página inclui título próprio, indicação de não indexação e layout adaptado a telas pequenas.
