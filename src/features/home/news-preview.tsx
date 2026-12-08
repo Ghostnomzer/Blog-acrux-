@@ -5,13 +5,14 @@ import { useEffect, useState } from "react";
 
 import { ArrowLink } from "@/components/ui/arrow-link";
 import { PostImage } from "@/features/blog/post-image";
+import { postReadingHref } from "@/features/blog/post-public";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useContentImageUrl } from "@/lib/supabase/use-content-image-url";
 import type { Database } from "@/types/database";
 
 type Post = Pick<Database["public"]["Tables"]["posts"]["Row"], "id" | "slug" | "title" | "excerpt" | "cover_path" | "published_at">;
 
-export function NewsPreviewCards() {
+export function NewsPreviewCards({ exportedSlugs }: { exportedSlugs: string[] }) {
   const [posts, setPosts] = useState<Post[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -49,8 +50,8 @@ export function NewsPreviewCards() {
 
   return <div className="mt-10 grid gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
     {posts.map((post, index) => {
-      const postHref = `/blog/?post=${encodeURIComponent(post.slug)}`;
-      const date = post.published_at ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "medium" }).format(new Date(post.published_at)) : null;
+      const postHref = postReadingHref(post.slug, exportedSlugs);
+      const date = post.published_at ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "medium", timeZone: "America/Sao_Paulo" }).format(new Date(post.published_at)) : null;
       return <article className={`glass-panel card-hover overflow-hidden rounded-2xl ${index === 0 ? posts.length === 1 ? "lg:col-span-2" : "lg:row-span-2" : ""}`} key={post.id}>
         {index === 0 && cover ? <PostImage alt="" className="max-h-64 sm:max-h-80" src={cover} /> : null}
         <div className={index === 0 ? "p-6 sm:p-8" : "p-5 sm:p-6"}>

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { optimizeImageForUpload } from "@/lib/supabase/optimize-image";
 import type { Database } from "@/types/database";
 
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
@@ -43,9 +44,10 @@ export async function uploadPublicImage(
     throw new Error(validationError);
   }
 
-  const path = `private/${bucket}/${createStoragePath(prefix, file)}`;
-  const { error } = await supabase.storage.from(contentMediaBucket).upload(path, file, {
-    contentType: file.type,
+  const image = await optimizeImageForUpload(file);
+  const path = `private/${bucket}/${createStoragePath(prefix, image)}`;
+  const { error } = await supabase.storage.from(contentMediaBucket).upload(path, image, {
+    contentType: image.type,
     upsert: false,
   });
 

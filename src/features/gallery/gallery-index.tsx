@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { ArrowLink } from "@/components/ui/arrow-link";
+import { ContentMediaImage } from "@/components/ui/content-media-image";
 import { PlaceholderMedia } from "@/components/ui/placeholder-media";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useContentImageUrl, useContentImageUrls } from "@/lib/supabase/use-content-image-url";
@@ -151,7 +152,7 @@ export function GalleryIndex() {
 
         {!isLoading && !loadError && visibleGalleries.length ? <section aria-label="Álbuns publicados" className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{visibleGalleries.map(({ gallery, images, coverPath }) => {
           const coverUrl = coverPath ? covers.get(coverPath) : null;
-          return <article className="glass-panel card-hover min-w-0 break-words overflow-hidden rounded-2xl" key={gallery.id}>{coverUrl ? <img alt="" className="aspect-[4/3] w-full object-cover" decoding="async" loading="lazy" src={coverUrl} /> : <PlaceholderMedia className="aspect-[4/3] min-h-0 border-x-0 border-t-0" label={`Capa de ${gallery.title} pendente`} />}<div className="p-5"><p className="text-xs font-bold uppercase tracking-[0.15em] text-acrux-cyan-bright">{gallery.category ?? "ACRUX"}</p><h2 className="mt-3 text-xl font-bold text-white">{gallery.title}</h2>{gallery.description ? <p className="mt-3 line-clamp-2 text-sm leading-6 text-acrux-muted">{gallery.description}</p> : null}<div className="mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1"><p className="text-sm text-acrux-muted">{images.length} imagem(ns)</p><button className="inline-flex min-h-11 items-center py-2 text-sm font-bold text-acrux-cyan-bright hover:text-white" onClick={() => openGallery(gallery.id)} type="button">Abrir álbum →</button></div></div></article>;
+          return <article className="glass-panel card-hover min-w-0 break-words overflow-hidden rounded-2xl" key={gallery.id}>{coverUrl ? <ContentMediaImage alt="" className="aspect-[4/3] w-full object-cover" sizes="(min-width: 77rem) 24rem, (min-width: 64rem) 32vw, (min-width: 40rem) 48vw, calc(100vw - 2rem)" src={coverUrl} /> : <PlaceholderMedia className="aspect-[4/3] min-h-0 border-x-0 border-t-0" label={`Capa de ${gallery.title} pendente`} />}<div className="p-5"><p className="text-xs font-bold uppercase tracking-[0.15em] text-acrux-cyan-bright">{gallery.category ?? "ACRUX"}</p><h2 className="mt-3 text-xl font-bold text-white">{gallery.title}</h2>{gallery.description ? <p className="mt-3 line-clamp-2 text-sm leading-6 text-acrux-muted">{gallery.description}</p> : null}<div className="mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1"><p className="text-sm text-acrux-muted">{images.length} imagem(ns)</p><button className="inline-flex min-h-11 items-center py-2 text-sm font-bold text-acrux-cyan-bright hover:text-white" onClick={() => openGallery(gallery.id)} type="button">Abrir álbum →</button></div></div></article>;
         })}</section> : null}
         {!isLoading && !loadError && visibleGalleries.length === 0 ? <div className="glass-panel mt-10 rounded-3xl p-7"><p className="text-xl font-bold text-white">Nenhum álbum publicado ainda.</p><p className="mt-3 max-w-xl text-sm leading-6 text-acrux-muted">A ACRUX ainda não adicionou registros visuais públicos a esta área.</p></div> : null}
 
@@ -174,7 +175,7 @@ export function GalleryIndex() {
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:p-6 sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))]">
                 {activeImage ? (
                   <>
-                    {activeImageUrl ? <img
+                    {activeImageUrl ? <ContentMediaImage
                       alt={activeImage.alt_text}
                       className="mx-auto max-h-[60dvh] w-full touch-pan-y rounded-2xl bg-[#020817] object-contain"
                       onTouchEnd={(event) => {
@@ -191,6 +192,8 @@ export function GalleryIndex() {
                         touchStartRef.current = event.touches.length === 1 && touch ? { x: touch.clientX, y: touch.clientY } : null;
                       }}
                       onTouchCancel={() => { touchStartRef.current = null; }}
+                      loading="eager"
+                      sizes="(min-width: 67rem) 61rem, (min-width: 40rem) calc(100vw - 6rem), calc(100vw - 2rem)"
                       src={activeImageUrl}
                     /> : <PlaceholderMedia className="mx-auto aspect-video max-h-[60dvh] w-full rounded-2xl" label="Prévia da imagem indisponível" />}
                     {activeImage.caption ? <p className="mt-4 break-words text-center text-sm leading-6 text-acrux-muted">{activeImage.caption}</p> : null}

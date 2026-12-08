@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
 
 import { ArrowLink } from "@/components/ui/arrow-link";
+import { ContentMediaImage } from "@/components/ui/content-media-image";
 import { PlaceholderMedia } from "@/components/ui/placeholder-media";
 import { groupTeamMembers } from "@/lib/team/group-members";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -65,7 +66,7 @@ export function TeamIndex() {
           <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{group.members.map((member, index) => {
           const photoUrl = member.photo_path ? photos.get(member.photo_path) : null;
           return <motion.article className="glass-panel card-hover group overflow-hidden rounded-2xl" initial={reduceMotion ? false : { opacity: 0, y: 14 }} key={member.id} transition={{ delay: reduceMotion ? 0 : index * 0.05, duration: 0.35 }} whileInView={reduceMotion ? undefined : { opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }}>
-            {photoUrl ? <img alt={`Retrato de ${member.name}`} className="block aspect-[4/5] w-full object-cover object-[center_25%] transition-transform duration-500 motion-safe:group-hover:scale-105" decoding="async" loading="lazy" src={photoUrl} /> : <PlaceholderMedia className="aspect-[4/5] w-full border-x-0 border-t-0" label={`Foto de ${member.name} pendente`} />}
+            {photoUrl ? <ContentMediaImage alt={`Retrato de ${member.name}`} className="block aspect-[4/5] w-full object-cover object-[center_25%] transition-transform duration-500 motion-safe:group-hover:scale-105" sizes="(min-width: 77rem) 24rem, (min-width: 64rem) 32vw, (min-width: 40rem) 48vw, calc(100vw - 2rem)" src={photoUrl} /> : <PlaceholderMedia className="aspect-[4/5] w-full border-x-0 border-t-0" label={`Foto de ${member.name} pendente`} />}
             <div className="p-5"><h3 className="text-xl font-bold text-white">{member.name}</h3>{member.role_title ? <p className="mt-2 text-sm font-bold text-white/78">{member.role_title}</p> : null}{member.short_bio ? <p className="mt-3 text-sm leading-6 text-acrux-muted">{member.short_bio}</p> : null}</div>
           </motion.article>;
         })}</div></section>)}</div> : null}

@@ -1,9 +1,9 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { ContentMediaImage } from "@/components/ui/content-media-image";
 import { PlaceholderMedia } from "@/components/ui/placeholder-media";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useContentImageUrls } from "@/lib/supabase/use-content-image-url";
@@ -40,9 +40,12 @@ export function GalleryPreviewCards() {
   return <div className="mt-10 grid auto-rows-[8rem] grid-cols-2 gap-3 sm:grid-cols-4 sm:auto-rows-[10rem]">
     {galleries.map((gallery, index) => {
       const cover = gallery.cover_path ? covers.get(gallery.cover_path) : null;
+      const sizes = shapes[index]?.includes("col-span-2")
+        ? "(min-width: 77rem) 37rem, (min-width: 40rem) 49vw, calc(100vw - 2rem)"
+        : "(min-width: 77rem) 18rem, (min-width: 40rem) 24vw, 48vw";
       return <Link aria-label={`Abrir galeria: ${gallery.title}`} className={`${shapes[index] ?? ""} block h-full min-w-0 focus-visible:rounded-xl`} href="/galeria" key={gallery.id}>
         <div className="group relative h-full overflow-hidden rounded-xl">
-          {cover ? <Image alt="" className="h-full w-full object-cover transition-transform duration-500 motion-safe:group-hover:scale-105" fill loading="lazy" sizes="(min-width: 640px) 50vw, 100vw" src={cover} unoptimized /> : <PlaceholderMedia className="h-full min-h-0 px-3" label={`Capa de ${gallery.title} pendente`} />}
+          {cover ? <ContentMediaImage alt="" className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 motion-safe:group-hover:scale-105" sizes={sizes} src={cover} /> : <PlaceholderMedia className="h-full min-h-0 px-3" label={`Capa de ${gallery.title} pendente`} />}
           <span className="absolute bottom-3 left-3 right-3 line-clamp-3 break-words rounded-xl bg-acrux-navy/85 px-3 py-1 text-xs font-bold text-white">{gallery.title}</span>
         </div>
       </Link>;
