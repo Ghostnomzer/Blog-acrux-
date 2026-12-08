@@ -8,6 +8,7 @@ import { AdminWorkspace } from "@/components/admin/admin-workspace";
 import { useAdminConfirm } from "@/components/admin/admin-confirmation-provider";
 import { useAdminDraftProtection } from "@/components/admin/admin-draft-protection";
 import type { AdminSession } from "@/components/admin/admin-gate";
+import { BlogPublicationControl } from "@/features/admin/blog-publication-control";
 import { getPostImagePaths } from "@/features/blog/post-images";
 import { parseTags, slugify } from "@/lib/content/slug";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -378,6 +379,7 @@ export function BlogManager({ session }: BlogManagerProps) {
       session={session}
       title="Gerenciar blog"
     >
+      {session.role === "admin" && <BlogPublicationControl disabled={isBusy || isDirty} unsaved={isDirty} />}
       <div className="mt-8 grid min-w-0 gap-6 xl:grid-cols-[0.78fr_1.22fr]">
         <aside aria-label="Lista de postagens" className="glass-panel min-w-0 h-fit scroll-mt-24 rounded-3xl p-4 sm:p-6" ref={listRef} tabIndex={-1}>
           <div className="flex flex-wrap items-center justify-between gap-3">

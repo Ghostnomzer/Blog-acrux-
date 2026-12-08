@@ -81,6 +81,23 @@ begin
   v_preview := public.recover_editor_changes(v_start);
   perform pg_temp.assert_result((v_preview ->> 'eligible_saves')::int = 4,
     'The preview did not group same-save edits or scope recovery to the chosen editor');
+  perform pg_temp.assert_result((
+    select count(*) = 3 from jsonb_array_elements(v_preview -> 'items') entry where entry ->> 'status' = 'ready'
+  ), 'The preview did not simulate newer saves before older dependent saves');
+  perform pg_temp.assert_result((
+    select count(*) = 1 from jsonb_array_elements(v_preview -> 'items') entry
+    where entry ->> 'status' = 'changed' and entry -> 'changes' @> '[{"entity_label":"Recovery protected"}]'
+  ), 'The preview did not identify the protected record');
+  perform pg_temp.assert_result((
+    select body is null and not is_published from public.projects where slug = 'test-recovery-first'
+  ), 'The preview wrote to the project');
+  perform pg_temp.assert_result((
+    select is_published from public.projects where slug = 'test-recovery-created'
+  ), 'The preview unpublished the new project');
+  perform pg_temp.assert_result(not exists (
+    select 1 from jsonb_array_elements(public.list_content_notifications(100) -> 'items') entry
+    where entry ->> 'actor_role' = 'editor' and entry ->> 'undone_at' is not null
+  ), 'The preview marked a notice as reverted');
   perform set_config('tests.recovery_start', v_start::text, true);
   perform set_config('tests.recovery_preview', v_preview::text, true);
 end;
@@ -100,7 +117,32 @@ declare
   v_start bigint := current_setting('tests.recovery_start')::bigint;
   v_preview jsonb := current_setting('tests.recovery_preview')::jsonb;
   v_result jsonb;
+  v_second_id bigint;
 begin
+  select (entry ->> 'notice_id')::bigint into strict v_second_id
+  from jsonb_array_elements(v_preview -> 'items') entry
+  where entry -> 'changes' @> '[{"entity_label":"Recovery second"}]';
+  begin
+    perform public.recover_editor_changes(v_start, (v_preview ->> 'end_id')::bigint,
+      v_preview ->> 'selection', array[9223372036854775807::bigint]);
+    raise exception 'A save outside the reviewed batch was allowed';
+  exception when invalid_parameter_value then
+    if sqlerrm <> 'invalid_recovery_selection' then raise; end if;
+  end;
+  begin
+    v_result := public.recover_editor_changes(v_start, (v_preview ->> 'end_id')::bigint,
+      v_preview ->> 'selection', array[v_second_id]);
+    perform pg_temp.assert_result((v_result ->> 'restored_saves')::int = 1,
+      'Recovery did not limit restoration to the selected save');
+    perform pg_temp.assert_result(
+      (select body = 'Original' from public.projects where slug = 'test-recovery-second'),
+      'The selected project was not restored');
+    perform pg_temp.assert_result(
+      (select body is null and not is_published from public.projects where slug = 'test-recovery-first'),
+      'An unchecked save was restored');
+    raise exception using errcode = 'ZX002', message = 'rollback subset test';
+  exception when sqlstate 'ZX002' then null;
+  end;
   begin
     perform public.recover_editor_changes(v_start, (v_preview ->> 'end_id')::bigint, repeat('0', 64));
     raise exception 'Unreviewed selection was accepted';

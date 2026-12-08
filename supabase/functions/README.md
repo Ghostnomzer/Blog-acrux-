@@ -35,3 +35,16 @@ Teste isolado (sem e-mails reais):
 O runtime Deno é separado do TypeScript do Next.js. A implantação Supabase valida
 o bundle do entrypoint; os testes Node exercitam o handler com serviços simulados.
 
+
+## Republicação do blog
+
+`admin-publish-blog` autentica o JWT com o Supabase Auth e consulta o papel atual
+da conta. Administradores podem iniciar somente o workflow `deploy-pages.yml`
+do repositório ACRUX, com a referência fixa `main`. A resposta confirma o pedido.
+O resultado do deploy aparece no GitHub Actions.
+
+Implante com `--no-verify-jwt` como em `admin-users`. Configure
+`ACRUX_GITHUB_ACTIONS_TOKEN` nos segredos da função com um token de acesso
+granular limitado a `Ghostnomzer/Blog-acrux-` e permissão **Actions: Read and write**.
+O controle oferece o link da publicação manual pelo GitHub quando a credencial
+ainda estiver pendente. O token é lido somente na função do Supabase.
