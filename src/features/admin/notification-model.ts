@@ -37,15 +37,34 @@ export interface ContentNotificationPage {
   next_cursor: number | null;
 }
 
+interface RecoveryItem {
+  notice_id: number;
+  occurred_at: string;
+  status: "ready" | "changed" | "conflict" | "missing_media" | "unavailable";
+  changes: { entity_label: string; entity_table: string; mode: "draft" | "restore" }[];
+}
+
+function isRecoveryItem(item: unknown): item is RecoveryItem {
+  return isRecord(item) && typeof item.notice_id === "number" && Number.isSafeInteger(item.notice_id) &&
+    typeof item.occurred_at === "string" &&
+    (item.status === "ready" || item.status === "changed" || item.status === "conflict" || item.status === "missing_media" || item.status === "unavailable") &&
+    Array.isArray(item.changes) && item.changes.length > 0 && item.changes.every((change) => isRecord(change) &&
+      typeof change.entity_label === "string" && typeof change.entity_table === "string" &&
+      (change.mode === "restore" || change.mode === "draft"));
+}
+
 export function parseRecoveryPreview(value: unknown) {
   if (!isRecord(value) || typeof value.end_id !== "number" || !Number.isSafeInteger(value.end_id) ||
     typeof value.selection !== "string" || !/^[a-f0-9]{64}$/.test(value.selection) ||
     typeof value.eligible_saves !== "number" || !Number.isSafeInteger(value.eligible_saves) ||
-    typeof value.unavailable_notices !== "number" || !Number.isSafeInteger(value.unavailable_notices)) {
+    typeof value.unavailable_notices !== "number" || !Number.isSafeInteger(value.unavailable_notices) ||
+    !Array.isArray(value.items) || !value.items.every(isRecoveryItem)) {
     throw new Error("Invalid recovery preview");
   }
-  return { endId: value.end_id, selection: value.selection, eligible: value.eligible_saves, unavailable: value.unavailable_notices };
+  return { endId: value.end_id, selection: value.selection, unavailable: value.unavailable_notices, items: value.items };
 }
+
+export type RecoveryPreview = ReturnType<typeof parseRecoveryPreview>;
 
 export function parseRecoveryResult(value: unknown) {
   if (!isRecord(value) || typeof value.restored_saves !== "number" || !Number.isSafeInteger(value.restored_saves) ||

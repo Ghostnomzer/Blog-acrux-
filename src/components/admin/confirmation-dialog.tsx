@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 export interface ConfirmationRequest {
   title: string;
@@ -11,9 +11,11 @@ export interface ConfirmationRequest {
   onConfirm: () => void | Promise<void>;
 }
 
-export function ConfirmationDialog({ request, busy, onCancel, onConfirm }: {
+export function ConfirmationDialog({ request, busy, children, confirmDisabled, onCancel, onConfirm }: {
   request: ConfirmationRequest | null;
   busy: boolean;
+  children?: ReactNode;
+  confirmDisabled?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -58,6 +60,7 @@ export function ConfirmationDialog({ request, busy, onCancel, onConfirm }: {
       </div>
       <div className="grid min-w-0 gap-5 px-4 py-5 sm:px-8 sm:py-6">
         <p id={descriptionId} className="break-words text-sm leading-6 text-acrux-muted">{request.description}</p>
+        {children}
         {request.requiredText && (
           <label className="grid min-w-0 gap-2 text-sm font-semibold" htmlFor={`${titleId}-confirmation`}>
             Para confirmar, digite o e-mail completo:
@@ -83,7 +86,7 @@ export function ConfirmationDialog({ request, busy, onCancel, onConfirm }: {
           <button autoFocus className="button-secondary" disabled={busy} onClick={onCancel} type="button">Cancelar</button>
           <button
             className={request.tone === "danger" ? "min-h-12 rounded-xl bg-[var(--acrux-danger)] px-5 py-2 font-bold text-white transition-colors enabled:hover:bg-[var(--acrux-danger-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-200 disabled:cursor-not-allowed disabled:opacity-50" : "button-primary"}
-            disabled={busy || !matches}
+            disabled={busy || confirmDisabled || !matches}
             onClick={onConfirm}
             type="button"
           >
