@@ -40,8 +40,8 @@ o bundle do entrypoint; os testes Node exercitam o handler com serviços simulad
 
 `admin-publish-blog` autentica o JWT com o Supabase Auth e consulta o papel atual
 da conta. Administradores podem iniciar somente o workflow `deploy-pages.yml`
-do repositório ACRUX, com a referência fixa `main`. A resposta confirma o pedido;
-o resultado do deploy aparece no GitHub Actions.
+do repositório ACRUX, com a referência fixa `main`. A resposta confirma o pedido.
+O resultado do deploy aparece no GitHub Actions.
 
 Implante com `--no-verify-jwt` como em `admin-users`. Configure
 `ACRUX_GITHUB_ACTIONS_TOKEN` nos segredos da função com um token de acesso
