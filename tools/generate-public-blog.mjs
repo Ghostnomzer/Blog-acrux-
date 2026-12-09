@@ -36,7 +36,7 @@ async function fetchPublishedPosts() {
   const now = new Date();
   const url = new URL("/rest/v1/posts", supabaseUrl);
   url.search = new URLSearchParams({
-    select: "slug,title,excerpt,body,cover_path,image_paths,tags,status,published_at,updated_at,post_categories(categories(name))",
+    select: "slug,title,excerpt,body,content_blocks,cover_path,image_paths,tags,status,published_at,updated_at,post_categories(categories(name))",
     status: "eq.published",
     published_at: `lte.${now.toISOString()}`,
     order: "slug.asc",
@@ -55,13 +55,24 @@ async function fetchPublishedPosts() {
 
     for (const row of rows) {
       if (row.status !== "published" || !slugPattern.test(row.slug) || !(Date.parse(row.published_at) <= now.getTime())) continue;
+      const cover = isStoragePath(row.cover_path) ? row.cover_path : null;
+      const images = (row.image_paths ?? []).filter(isStoragePath);
+      const allowedImages = new Set(cover ? [cover, ...images] : images);
+      const blocks = Array.isArray(row.content_blocks) ? row.content_blocks.flatMap((block) => {
+        if (block?.type === "text" && typeof block.text === "string") return [{ type: "text", text: block.text }];
+        if (block?.type === "image" && allowedImages.has(block.path)) {
+          return [{ type: "image", path: block.path, alt: typeof block.alt === "string" ? block.alt : "" }];
+        }
+        return [];
+      }) : null;
       posts.push({
         slug: row.slug,
         title: row.title,
         excerpt: row.excerpt,
         body: row.body,
-        cover_path: isStoragePath(row.cover_path) ? row.cover_path : null,
-        image_paths: (row.image_paths ?? []).filter(isStoragePath),
+        content_blocks: blocks,
+        cover_path: cover,
+        image_paths: images,
         tags: row.tags,
         categories: [...new Set(row.post_categories.flatMap((link) => link.categories?.name ?? []))].sort(),
         published_at: row.published_at,

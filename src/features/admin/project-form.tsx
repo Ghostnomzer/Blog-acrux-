@@ -2,7 +2,7 @@
 
 import type { FormEvent, ReactNode } from "react";
 import { projectCategories, type ProjectDraft, type ProjectRow } from "@/features/admin/project-form-model";
-import { ProjectContentEditor } from "@/features/admin/project-content-editor";
+import { ContentBlocksEditor } from "@/features/admin/content-blocks-editor";
 import { normalizeProjectCategories } from "@/features/projects/project-content";
 
 interface Props {
@@ -41,7 +41,7 @@ export function ProjectForm({ draft, original, disabled, readOnly, error, messag
         </ul>}
       </div>
       <label className="grid min-w-0 gap-2 text-sm font-bold">Descrição breve<textarea className="admin-input min-h-24" value={draft.description} onChange={(event) => update("description", event.target.value)} /></label>
-      <ProjectContentEditor blocks={draft.blocks} readOnly={readOnly} onChange={(blocks) => update("blocks", blocks)} />
+      <ContentBlocksEditor blocks={draft.blocks} bucket="projects" heading="Descrição completa" photosLabel="Fotos do projeto" readOnly={readOnly} onChange={(blocks) => update("blocks", blocks)} />
       <details className="min-w-0 rounded-2xl border border-white/10 px-3">
         <summary className="min-h-11 cursor-pointer py-3 text-sm font-bold">Capa do projeto</summary>
         <div className="min-w-0 pb-3">

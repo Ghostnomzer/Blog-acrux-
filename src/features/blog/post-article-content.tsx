@@ -1,5 +1,6 @@
 "use client";
 
+import { getPostContent } from "@/features/blog/post-content";
 import { PostImage } from "@/features/blog/post-image";
 import { getPostImagePaths } from "@/features/blog/post-images";
 import { formatPostDate } from "@/features/blog/post-public";
@@ -8,13 +9,14 @@ import { useContentImageUrls } from "@/lib/supabase/use-content-image-url";
 import type { Database } from "@/types/database";
 
 type PostRow = Database["public"]["Tables"]["posts"]["Row"];
-type ReadablePost = Pick<PostRow, "title" | "excerpt" | "body" | "cover_path" | "image_paths" | "tags" | "published_at">;
+type ReadablePost = Pick<PostRow, "title" | "excerpt" | "body" | "content_blocks" | "cover_path" | "image_paths" | "tags" | "published_at">;
 
 export function PostArticleContent({ post, categories, embedded = false }: {
   post: ReadablePost;
   categories: readonly string[];
   embedded?: boolean;
 }) {
+  const blocks = getPostContent(post);
   const imagePaths = getPostImagePaths(post);
   const imageUrls = useContentImageUrls(createSupabaseBrowserClient(), "blog", imagePaths);
   const cover = imageUrls.get(imagePaths[0]);
@@ -37,10 +39,20 @@ export function PostArticleContent({ post, categories, embedded = false }: {
           {categories.map((category) => <li className="min-w-0 max-w-full rounded-full border border-cyan-200/18 bg-cyan-300/7 px-3 py-1 text-xs font-bold text-acrux-cyan-bright [overflow-wrap:anywhere]" key={category}>{category}</li>)}
         </ul>
       ) : null}
-      {cover ? <PostImage alt="" className="mt-7" src={cover} variant="article" /> : null}
+      {!blocks && cover ? <PostImage alt="" className="mt-7" src={cover} variant="article" /> : null}
       <p className="mt-7 max-w-3xl text-base leading-7 text-acrux-muted [overflow-wrap:anywhere] sm:text-lg sm:leading-8">{post.excerpt}</p>
-      <div className="mt-7 max-w-3xl whitespace-pre-wrap text-base leading-8 text-white/88 [overflow-wrap:anywhere]">{post.body}</div>
-      {gallery.length ? (
+      {blocks ? (
+        <div className="mt-7 grid min-w-0 gap-7">
+          {blocks.map((block, index) => {
+            if (block.type === "text") return <div className="max-w-3xl whitespace-pre-wrap text-base leading-8 text-white/88 [overflow-wrap:anywhere]" key={index}>{block.text}</div>;
+            const url = imageUrls.get(block.path);
+            return url ? <PostImage alt={block.alt} key={index} src={url} variant="article" /> : null;
+          })}
+        </div>
+      ) : (
+        <div className="mt-7 max-w-3xl whitespace-pre-wrap text-base leading-8 text-white/88 [overflow-wrap:anywhere]">{post.body}</div>
+      )}
+      {!blocks && gallery.length ? (
         <section aria-label="Imagens da postagem" className="mt-8">
           <GalleryTitle className="text-lg font-bold text-white">Imagens da postagem</GalleryTitle>
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">

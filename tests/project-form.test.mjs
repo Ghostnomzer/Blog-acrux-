@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { emptyProject, insertProjectPhotos, projectPayload, projectToDraft } from "../src/features/admin/project-form-model.ts";
+import { emptyProject, projectPayload, projectToDraft } from "../src/features/admin/project-form-model.ts";
+import { insertContentPhotos } from "../src/lib/content/content-blocks.ts";
 import { getProjectCategories, getProjectContent } from "../src/features/projects/project-content.ts";
 
 const valid = () => ({ ...emptyProject(), title: "Projeto de teste", slug: "projeto-teste", categories: ["CAD"] });
@@ -49,7 +50,7 @@ test("multiple photos stay in order at the chosen point in the description", () 
     { id: "one", type: "image", path: "content/one.png", alt: " Primeira foto " },
     { id: "two", type: "image", path: "content/two.png", alt: "Segunda foto" },
   ];
-  const blocks = insertProjectPhotos([text], photos, { id: "text", offset: 6 }, "remaining");
+  const blocks = insertContentPhotos([text], photos, { id: "text", offset: 6 }, "remaining");
   const payload = projectPayload({ ...valid(), blocks });
   assert.deepEqual(getProjectContent(payload), [
     { type: "text", text: "Antes" },

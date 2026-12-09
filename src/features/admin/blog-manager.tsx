@@ -1,7 +1,6 @@
 "use client";
 
-import Image from "next/image";
-import type { ChangeEvent, FormEvent } from "react";
+import type { FormEvent } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AdminWorkspace } from "@/components/admin/admin-workspace";
@@ -9,11 +8,12 @@ import { useAdminConfirm } from "@/components/admin/admin-confirmation-provider"
 import { useAdminDraftProtection } from "@/components/admin/admin-draft-protection";
 import type { AdminSession } from "@/components/admin/admin-gate";
 import { BlogPublicationControl } from "@/features/admin/blog-publication-control";
-import { getPostImagePaths } from "@/features/blog/post-images";
+import { ContentBlocksEditor } from "@/features/admin/content-blocks-editor";
+import { editablePostContent } from "@/features/blog/post-content";
+import { getContentBody, serializeContentBlocks, type DraftContentBlock } from "@/lib/content/content-blocks";
 import { parseTags, slugify } from "@/lib/content/slug";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { uploadPublicImage, validateImageFile } from "@/lib/supabase/storage";
-import { useContentImageUrls } from "@/lib/supabase/use-content-image-url";
+import { uploadPublicImage } from "@/lib/supabase/storage";
 import type { PublicationStatus } from "@/types/content";
 import type { Database } from "@/types/database";
 import { focusAdminEditor } from "@/utils/focus-admin-editor";
@@ -27,10 +27,9 @@ interface ManagedPost extends PostRow {
 }
 
 interface PostDraft {
-  body: string;
+  blocks: DraftContentBlock[];
   categoryIds: string[];
-  coverPath: string | null;
-  imagePaths: string[];
+  coverBlockId: string | null;
   excerpt: string;
   featured: boolean;
   id: string | null;
@@ -47,9 +46,8 @@ const emptyDraft: PostDraft = {
   title: "",
   slug: "",
   excerpt: "",
-  body: "",
-  coverPath: null,
-  imagePaths: [],
+  blocks: [{ id: "text", type: "text", text: "" }],
+  coverBlockId: null,
   tags: "",
   status: "draft",
   featured: false,
@@ -59,14 +57,16 @@ const emptyDraft: PostDraft = {
 };
 
 function toDraft(post: ManagedPost): PostDraft {
+  const blocks = editablePostContent(post).map((block, index) => ({ ...block, id: String(index) }));
+  const cover = blocks.find((block) => block.type === "image" && block.path === post.cover_path)
+    ?? blocks.find((block) => block.type === "image");
   return {
     id: post.id,
     title: post.title,
     slug: post.slug,
     excerpt: post.excerpt,
-    body: post.body,
-    coverPath: post.cover_path,
-    imagePaths: getPostImagePaths(post),
+    blocks: blocks.length ? blocks : emptyDraft.blocks,
+    coverBlockId: cover?.id ?? null,
     tags: post.tags.join(", "),
     status: post.status,
     featured: post.is_featured,
@@ -84,6 +84,7 @@ function messageFromError(error: unknown, fallback: string) {
   if (typeof error === "object" && error !== null && "code" in error) {
     if (error.code === "40001") return "Esta postagem foi alterada em outra sessão. Seu rascunho foi mantido; reabra a postagem para comparar as alterações antes de salvar.";
     if (error.code === "23503") return "Uma categoria selecionada não está mais disponível. Remova essa seleção e tente salvar novamente. Seu rascunho foi mantido.";
+    if (error.code === "22023") return "Não foi possível validar os blocos. Reabra a postagem e confira os textos, as fotos e a capa.";
     if (error.code === "42501") return "Sua sessão não tem permissão para salvar esta postagem. Seu rascunho foi mantido.";
   }
 
@@ -111,16 +112,14 @@ export function BlogManager({ session }: BlogManagerProps) {
   const [newCategoryName, setNewCategoryName] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
   const [isCreatingCategory, setIsCreatingCategory] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const canManageCategories = session.role === "admin";
   const editorLocked = session.role === "editor" && Boolean(savedDraft.id) && savedDraft.status !== "draft";
-  const isBusy = isSaving || isUploading || isCreatingCategory;
+  const isBusy = isSaving || isCreatingCategory;
   const isDirty = JSON.stringify(draft) !== JSON.stringify(savedDraft) || Boolean(newCategoryName.trim());
-  const imageUrls = useContentImageUrls(createSupabaseBrowserClient(), "blog", draft.imagePaths);
 
   useAdminDraftProtection({ dirty: isDirty, busy: isBusy, discardDescription: "As alterações desta postagem serão descartadas." });
 
@@ -192,63 +191,11 @@ export function BlogManager({ session }: BlogManagerProps) {
     }));
   }
 
-  async function uploadImages(event: ChangeEvent<HTMLInputElement>) {
-    const input = event.currentTarget;
-    const files = Array.from(input.files ?? []);
-    input.value = "";
-    if (!files.length || isBusy || editorLocked) return;
-
-    setError(null);
-    setFeedback(null);
-    for (const file of files) {
-      const validationError = validateImageFile(file);
-      if (validationError) {
-        setError(`${file.name}: ${validationError}`);
-        return;
-      }
-    }
-
-    const supabase = createSupabaseBrowserClient();
-    if (!supabase) {
-      setError("A conexão com o Supabase não está disponível neste ambiente.");
-      return;
-    }
-
-    setIsUploading(true);
-    let uploadedCount = 0;
-
-    try {
-      for (const file of files) {
-        const path = await uploadPublicImage(supabase, "blog", "posts", file);
-        setDraft((current) => ({
-          ...current,
-          coverPath: current.coverPath ?? path,
-          imagePaths: [...current.imagePaths, path],
-        }));
-        uploadedCount += 1;
-      }
-      setFeedback(uploadedCount === 1
-        ? "Imagem enviada. Salve a postagem para vincular a imagem."
-        : `${uploadedCount} imagens enviadas. Salve a postagem para vincular as imagens.`);
-    } catch (uploadError) {
-      const detail = uploadError instanceof Error ? uploadError.message : "Não foi possível enviar as imagens.";
-      const keptImages = uploadedCount === 1
-        ? " A imagem já enviada foi mantida. Salve a postagem para vinculá-la."
-        : uploadedCount > 1 ? ` As ${uploadedCount} imagens já enviadas foram mantidas. Salve a postagem para vinculá-las.` : "";
-      setError(`${detail}${keptImages}`);
-    } finally {
-      setIsUploading(false);
-    }
-  }
-
-  function removeImage(path: string) {
+  function updateBlocks(blocks: DraftContentBlock[]) {
     setDraft((current) => {
-      const imagePaths = current.imagePaths.filter((imagePath) => imagePath !== path);
-      return {
-        ...current,
-        imagePaths,
-        coverPath: current.coverPath === path ? imagePaths[0] ?? null : current.coverPath,
-      };
+      const cover = blocks.find((block) => block.type === "image" && block.id === current.coverBlockId)
+        ?? blocks.find((block) => block.type === "image");
+      return { ...current, blocks, coverBlockId: cover?.id ?? null };
     });
   }
 
@@ -297,9 +244,9 @@ export function BlogManager({ session }: BlogManagerProps) {
     const title = draft.title.trim();
     const slug = slugify(draft.slug);
     const excerpt = draft.excerpt.trim();
-    const body = draft.body.trim();
+    const hasText = draft.blocks.some((block) => block.type === "text" && block.text.trim());
 
-    if (!title || !slug || !excerpt || !body) {
+    if (!title || !slug || !excerpt || !hasText) {
       setError("Preencha título, endereço, resumo e conteúdo antes de salvar.");
       return;
     }
@@ -313,15 +260,27 @@ export function BlogManager({ session }: BlogManagerProps) {
 
     const publishedAt = draft.status === "published" ? draft.publishedAt ?? new Date().toISOString() : null;
     try {
+      const blocks = [...draft.blocks];
+      for (const [index, block] of blocks.entries()) {
+        if (block.type !== "image" || !block.file) continue;
+        const path = await uploadPublicImage(supabase, "blog", "posts", block.file);
+        blocks[index] = { id: block.id, type: "image", path, alt: block.alt };
+        // Retain completed uploads if a later upload or database save needs a retry.
+        setDraft((current) => ({ ...current, blocks: [...blocks] }));
+      }
+      const content = serializeContentBlocks(blocks);
+      const images = content.filter((block) => block.type === "image");
+      const cover = blocks.find((block) => block.type === "image" && block.id === draft.coverBlockId);
       const { data: savedPost, error: saveError } = await supabase.rpc("save_post", {
         p_post_id: draft.id,
         p_expected_updated_at: draft.updatedAt,
         p_title: title,
         p_slug: slug,
         p_excerpt: excerpt,
-        p_body: body,
-        p_cover_path: draft.coverPath,
-        p_image_paths: draft.imagePaths,
+        p_body: getContentBody(content),
+        p_content_blocks: content,
+        p_cover_path: cover?.type === "image" ? cover.path : images[0]?.path ?? null,
+        p_image_paths: images.map(({ path }) => path),
         p_tags: parseTags(draft.tags),
         p_status: draft.status,
         p_is_featured: draft.featured,
@@ -435,36 +394,16 @@ export function BlogManager({ session }: BlogManagerProps) {
               Resumo
               <textarea className="admin-input min-h-25 resize-y" id="post-excerpt" maxLength={280} onChange={(event) => setDraft((current) => ({ ...current, excerpt: event.target.value }))} required value={draft.excerpt} />
             </label>
-            <label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="post-body">
-              Conteúdo
-              <textarea className="admin-input min-h-55 resize-y" id="post-body" onChange={(event) => setDraft((current) => ({ ...current, body: event.target.value }))} required value={draft.body} />
-            </label>
-
-            <div className="grid min-w-0 gap-3">
-              <label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="post-images">
-                Imagens da postagem
-                <input accept="image/avif,image/gif,image/jpeg,image/png,image/webp" aria-describedby="post-images-help" className="admin-file-input" disabled={isBusy || editorLocked} id="post-images" multiple onChange={uploadImages} type="file" />
-              </label>
-              <p className="text-sm text-acrux-muted" id="post-images-help">Selecione uma ou mais imagens (até 10 MB cada). A capa aparece nos cards; todas as imagens aparecem na leitura da postagem. Salve para aplicar as alterações.</p>
-              {isUploading ? <p className="text-sm text-acrux-cyan-bright" role="status">Enviando imagens…</p> : null}
-              {draft.imagePaths.length ? (
-                <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-                  {draft.imagePaths.map((path, index) => {
-                    const imageUrl = imageUrls.get(path);
-                    const isCover = path === draft.coverPath;
-                    return (
-                      <div className="rounded-2xl border border-white/10 p-3" key={path}>
-                        {imageUrl ? <Image alt={`Prévia da imagem ${index + 1}`} className="aspect-[4/3] w-full rounded-xl object-contain" height={450} src={imageUrl} unoptimized width={600} /> : null}
-                        <div className="mt-3 flex flex-wrap items-center gap-3">
-                          {isCover ? <span className="text-sm font-bold text-acrux-cyan-bright">Capa</span> : <button aria-label={`Usar imagem ${index + 1} como capa`} className="min-h-11 rounded-xl px-3 text-sm font-bold text-acrux-cyan-bright hover:bg-cyan-300/10 hover:text-white" disabled={isBusy || editorLocked} onClick={() => setDraft((current) => ({ ...current, coverPath: path }))} type="button">Usar como capa</button>}
-                          <button aria-label={`Remover imagem ${index + 1} da postagem`} className="ml-auto min-h-11 rounded-xl px-3 text-sm font-bold text-red-100 hover:bg-red-300/10 hover:text-white" disabled={isBusy || editorLocked} onClick={() => removeImage(path)} type="button">Remover</button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : <p className="text-sm text-acrux-muted">Nenhuma imagem enviada.</p>}
-            </div>
+            <ContentBlocksEditor
+              key={draft.id ?? "new"}
+              blocks={draft.blocks}
+              bucket="blog"
+              cover={{ id: draft.coverBlockId, onSelect: (id) => setDraft((current) => ({ ...current, coverBlockId: id })) }}
+              heading="Conteúdo da postagem"
+              photosLabel="Fotos da postagem"
+              readOnly={isBusy || editorLocked}
+              onChange={updateBlocks}
+            />
 
             <label className="grid min-w-0 gap-2 text-sm font-bold text-white" htmlFor="post-tags">
               Tags

@@ -1,7 +1,8 @@
+import { parseContentBlocks, type ContentBlock } from "../../lib/content/content-blocks.ts";
 import type { Database } from "@/types/database";
 
 export type ProjectRow = Database["public"]["Tables"]["projects"]["Row"];
-export type ProjectBlock = { type: "text"; text: string } | { type: "image"; path: string; alt: string };
+export type ProjectBlock = ContentBlock;
 
 export function normalizeProjectCategories(categories: string[]) {
   const values = new Map<string, string>();
@@ -25,14 +26,5 @@ export function getProjectContent(project: Pick<ProjectRow, "body" | "content_bl
     return project.body ? [{ type: "text", text: project.body }] : [];
   }
 
-  const blocks: ProjectBlock[] = [];
-  for (const block of project.content_blocks) {
-    if (!block || typeof block !== "object" || Array.isArray(block)) continue;
-    if (block.type === "text" && typeof block.text === "string") {
-      blocks.push({ type: "text", text: block.text });
-    } else if (block.type === "image" && typeof block.path === "string" && block.path.trim()) {
-      blocks.push({ type: "image", path: block.path, alt: typeof block.alt === "string" ? block.alt : "" });
-    }
-  }
-  return blocks;
+  return parseContentBlocks(project.content_blocks);
 }

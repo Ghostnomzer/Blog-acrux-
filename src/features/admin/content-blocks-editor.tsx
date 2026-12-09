@@ -3,12 +3,12 @@
 import Image from "next/image";
 import { useEffect, useId, useRef, useState, type SyntheticEvent } from "react";
 
-import { insertProjectPhotos, type ProjectDraftBlock } from "@/features/admin/project-form-model";
+import { insertContentPhotos, type DraftContentBlock } from "@/lib/content/content-blocks";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { validateImageFile } from "@/lib/supabase/storage";
 import { useContentImageUrl } from "@/lib/supabase/use-content-image-url";
 
-function PhotoPreview({ block }: { block: Extract<ProjectDraftBlock, { type: "image" }> }) {
+function PhotoPreview({ block, bucket }: { block: Extract<DraftContentBlock, { type: "image" }>; bucket: Props["bucket"] }) {
   const [localUrl, setLocalUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -18,21 +18,27 @@ function PhotoPreview({ block }: { block: Extract<ProjectDraftBlock, { type: "im
     return () => URL.revokeObjectURL(url);
   }, [block.file]);
 
-  const storedUrl = useContentImageUrl(createSupabaseBrowserClient(), "projects", block.file ? null : block.path);
+  const storedUrl = useContentImageUrl(createSupabaseBrowserClient(), bucket, block.file ? null : block.path);
   const url = block.file ? localUrl : storedUrl;
-  return url ? <Image src={url} alt={block.alt || "Prévia da foto do projeto"} width={800} height={600} unoptimized className="max-h-64 w-full rounded-xl bg-acrux-navy object-contain" /> : null;
+  return url ? <Image src={url} alt={block.alt || "Prévia da foto"} width={800} height={600} unoptimized className="max-h-64 w-full rounded-xl bg-acrux-navy object-contain" /> : null;
 }
 
 interface Props {
-  blocks: ProjectDraftBlock[];
+  blocks: DraftContentBlock[];
+  bucket: "blog" | "projects";
+  heading: string;
+  photosLabel: string;
+  cover?: { id: string | null; onSelect: (id: string) => void };
   readOnly: boolean;
-  onChange: (blocks: ProjectDraftBlock[]) => void;
+  onChange: (blocks: DraftContentBlock[]) => void;
 }
 
-export function ProjectContentEditor({ blocks, readOnly, onChange }: Props) {
+export function ContentBlocksEditor({ blocks, bucket, cover, heading, photosLabel, readOnly, onChange }: Props) {
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
-  const textId = useId();
+  const fieldId = useId();
+  let textNumber = 0;
+  let photoNumber = 0;
   const position = useRef<{ id: string; offset: number } | null>(null);
   const actionClass = "min-h-11 rounded-xl border border-white/15 px-3 text-sm font-bold text-acrux-cyan-bright disabled:opacity-40";
 
@@ -52,18 +58,18 @@ export function ProjectContentEditor({ blocks, readOnly, onChange }: Props) {
       }
     }
 
-    const photos: ProjectDraftBlock[] = files.map((file) => ({
+    const photos: DraftContentBlock[] = files.map((file) => ({
       id: crypto.randomUUID(), type: "image", file, path: null, alt: "",
     }));
     const nextTextId = crypto.randomUUID();
-    const next = insertProjectPhotos(blocks, photos, position.current, nextTextId);
+    const next = insertContentPhotos(blocks, photos, position.current, nextTextId);
     position.current = next.some((block) => block.id === nextTextId) ? { id: nextTextId, offset: 0 } : null;
     setError("");
     setFeedback(photos.length === 1 ? "Foto inserida." : `${photos.length} fotos inseridas.`);
     onChange(next);
   }
 
-  function replace(next: ProjectDraftBlock) {
+  function replace(next: DraftContentBlock) {
     onChange(blocks.map((block) => block.id === next.id ? next : block));
   }
 
@@ -79,18 +85,21 @@ export function ProjectContentEditor({ blocks, readOnly, onChange }: Props) {
   }
 
   return (
-    <section className="grid min-w-0 gap-3" aria-labelledby="project-content-heading">
-      <h3 className="text-sm font-bold" id="project-content-heading">Descrição completa</h3>
-      {!readOnly ? <p className="text-sm text-acrux-muted">Posicione o cursor no texto e abra “Fotos do projeto” para inserir imagens ali.</p> : null}
+    <section className="grid min-w-0 gap-3" aria-labelledby={`${fieldId}-heading`}>
+      <h3 className="text-sm font-bold" id={`${fieldId}-heading`}>{heading}</h3>
+      {!readOnly ? <p className="text-sm text-acrux-muted">Posicione o cursor no texto e abra “{photosLabel}” para inserir imagens ali.</p> : null}
       <div className="grid min-w-0 gap-3">
-        {blocks.map((block, index) => (
-          <div className="grid min-w-0 gap-2 rounded-2xl border border-white/10 p-3" key={block.id}>
+        {blocks.map((block, index) => {
+          const number = block.type === "text" ? ++textNumber : ++photoNumber;
+          const label = block.type === "text" ? `Texto ${number}` : `Foto ${number}`;
+          return <div className="grid min-w-0 gap-2 rounded-2xl border border-white/10 p-3" key={block.id}>
             {block.type === "text" ? (
               <div className="grid min-w-0 gap-2 text-sm font-bold">
-                <label htmlFor={`${textId}-${block.id}`}>Texto {index + 1}</label>
+                <label htmlFor={`${fieldId}-${block.id}`}>{label}</label>
                 <textarea
-                  id={`${textId}-${block.id}`}
+                  id={`${fieldId}-${block.id}`}
                   className="admin-input min-h-28 min-w-0"
+                  readOnly={readOnly}
                   value={block.text}
                   onFocus={(event) => rememberPosition(block.id, event)}
                   onSelect={(event) => rememberPosition(block.id, event)}
@@ -103,27 +112,34 @@ export function ProjectContentEditor({ blocks, readOnly, onChange }: Props) {
               </div>
             ) : (
               <>
-                <PhotoPreview block={block} />
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-bold">
+                  <p>{label}</p>
+                  {cover?.id === block.id ? <span className="text-acrux-cyan-bright">Capa</span> : null}
+                </div>
+                <PhotoPreview block={block} bucket={bucket} />
                 <label className="grid min-w-0 gap-2 text-sm font-bold">
-                  Texto alternativo da foto {index + 1}
-                  <input className="admin-input min-w-0" value={block.alt} placeholder="Descreva o que aparece na foto" onChange={(event) => replace({ ...block, alt: event.target.value })} />
+                  Texto alternativo da foto {number}
+                  <input className="admin-input min-w-0" value={block.alt} readOnly={readOnly} placeholder="Descreva o que aparece na foto" onChange={(event) => replace({ ...block, alt: event.target.value })} />
                 </label>
               </>
             )}
             {!readOnly ? (
-              <div className="flex flex-wrap gap-2" role="group" aria-label={`Ações do bloco ${index + 1}`}>
+              <div className="flex flex-wrap gap-2" role="group" aria-label={`Ações de ${label}`}>
                 <button className={actionClass} type="button" disabled={index === 0} onClick={() => move(index, -1)}>Subir</button>
                 <button className={actionClass} type="button" disabled={index === blocks.length - 1} onClick={() => move(index, 1)}>Descer</button>
+                {cover && block.type === "image" && cover.id !== block.id ? (
+                  <button aria-label={`Usar foto ${number} como capa`} className={actionClass} onClick={() => cover.onSelect(block.id)} type="button">Usar como capa</button>
+                ) : null}
                 <button className={actionClass} type="button" onClick={() => remove(block.id)}>{block.type === "image" ? "Remover foto" : "Remover texto"}</button>
               </div>
             ) : null}
-          </div>
-        ))}
+          </div>;
+        })}
       </div>
       {!readOnly ? (
         <>
           <details className="min-w-0 rounded-2xl border border-white/15 px-3">
-            <summary className="min-h-11 cursor-pointer py-3 text-sm font-bold text-acrux-cyan-bright">Fotos do projeto</summary>
+            <summary className="min-h-11 cursor-pointer py-3 text-sm font-bold text-acrux-cyan-bright">{photosLabel}</summary>
             <label className="grid min-w-0 gap-2 pb-3 text-sm font-bold">
               Selecionar fotos
               <input type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif,image/avif" className="admin-input min-w-0 w-full" onChange={(event) => {
