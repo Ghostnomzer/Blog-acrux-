@@ -92,7 +92,7 @@ const fieldLabels: Record<string, string> = {
   label: "Nome da temporada", year: "Ano", summary: "Resumo", is_current: "Temporada atual", area: "Área", role_title: "Função",
   short_bio: "Biografia", photo_path: "Foto", display_order: "Ordem de exibição", is_published: "Publicação",
   is_home_featured: "Destaque na página inicial", home_position: "Posição no pódio", season_id: "Temporada", category: "Categoria", description: "Descrição",
-  cover_path: "Capa", body: "Conteúdo", organization: "Organização", event_name: "Nome do evento", starts_at: "Início",
+  cover_path: "Capa", body: "Conteúdo", content_blocks: "Blocos de texto e foto", organization: "Organização", event_name: "Nome do evento", starts_at: "Início",
   ends_at: "Término", location: "Local", result: "Resultado", awards: "Premiações", report: "Relato", mechanisms: "Mecanismos",
   components: "Componentes", specifications: "Especificações", cad_embed_url: "Link do CAD", competition_id: "Competição",
   achieved_on: "Data da conquista", placement: "Colocação", project_id: "Projeto", gallery_id: "Álbum", storage_bucket: "Pasta de arquivos",

@@ -5,7 +5,7 @@ import type { Database } from "@/types/database";
 
 type PostRow = Database["public"]["Tables"]["posts"]["Row"];
 
-export type ExportedPost = Pick<PostRow, "slug" | "title" | "excerpt" | "body" | "cover_path" | "image_paths" | "tags" | "updated_at"> & {
+export type ExportedPost = Pick<PostRow, "slug" | "title" | "excerpt" | "body" | "content_blocks" | "cover_path" | "image_paths" | "tags" | "updated_at"> & {
   categories: string[];
   published_at: string;
 };
