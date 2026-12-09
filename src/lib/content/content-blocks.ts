@@ -30,6 +30,9 @@ export function insertContentPhotos(
   const index = blocks.findIndex((block) => block.id === position?.id && block.type === "text");
   const block = blocks[index];
   if (!position || block?.type !== "text") return [...blocks, ...photos];
+  if (position.offset === 0 && block.text.length) {
+    return [...blocks.slice(0, index), ...photos, ...blocks.slice(index)];
+  }
 
   return [
     ...blocks.slice(0, index),

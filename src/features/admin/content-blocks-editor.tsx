@@ -63,7 +63,7 @@ export function ContentBlocksEditor({ blocks, bucket, cover, heading, photosLabe
     }));
     const nextTextId = crypto.randomUUID();
     const next = insertContentPhotos(blocks, photos, position.current, nextTextId);
-    position.current = next.some((block) => block.id === nextTextId) ? { id: nextTextId, offset: 0 } : null;
+    if (next.some((block) => block.id === nextTextId)) position.current = { id: nextTextId, offset: 0 };
     setError("");
     setFeedback(photos.length === 1 ? "Foto inserida." : `${photos.length} fotos inseridas.`);
     onChange(next);

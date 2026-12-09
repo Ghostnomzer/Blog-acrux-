@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { editablePostContent, getPostContent } from "../src/features/blog/post-content.ts";
-import { getContentBody, serializeContentBlocks } from "../src/lib/content/content-blocks.ts";
+import { getContentBody, insertContentPhotos, serializeContentBlocks } from "../src/lib/content/content-blocks.ts";
 
 const firstImage = { type: "image", path: "posts/first.jpg", alt: "" };
 const otherImage = { type: "image", path: "posts/other.jpg", alt: "Equipe" };
@@ -33,4 +33,10 @@ test("saves mixed blocks and the compatible plain-text body", () => {
   const content = serializeContentBlocks(input);
   assert.deepEqual(content, [firstText, otherImage, secondText]);
   assert.equal(getContentBody(content), "Primeiro texto\n\nSegundo texto");
+});
+
+test("inserting a photo before existing text keeps the original text block", () => {
+  const original = { ...firstText, id: "text" };
+  const photo = { ...firstImage, id: "image" };
+  assert.deepEqual(insertContentPhotos([original], [photo], { id: original.id, offset: 0 }, "new"), [photo, original]);
 });
