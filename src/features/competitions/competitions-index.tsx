@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { ArrowLink } from "@/components/ui/arrow-link";
+import { ContentMediaImage } from "@/components/ui/content-media-image";
+import { useContentImageUrls } from "@/lib/supabase/use-content-image-url";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { Database } from "@/types/database";
 
@@ -13,6 +15,28 @@ const dateFormatter = new Intl.DateTimeFormat("pt-BR", {
   timeStyle: "short",
   timeZone: "America/Sao_Paulo",
 });
+
+const dayFormatter = new Intl.DateTimeFormat("pt-BR", { dateStyle: "long", timeZone: "UTC" });
+const localDateKeyFormatter = new Intl.DateTimeFormat("en-CA", { dateStyle: "short", timeZone: "America/Sao_Paulo" });
+
+function dayDetails(report?: string | null) {
+  const match = report?.match(/^Datas do evento: (\d{4}-\d{2}-\d{2})(?: a (\d{4}-\d{2}-\d{2}))?\s*(?:\r?\n|$)/);
+  return { start: match?.[1], end: match?.[2], report: match && report ? report.slice(match[0].length) : report };
+}
+
+function eventDateKey(competition: Competition) {
+  const day = dayDetails(competition.report).start;
+  if (day) return day;
+  if (!competition.starts_at) return "";
+  const value = new Date(competition.starts_at);
+  if (Number.isNaN(value.getTime())) return "";
+  const parts = Object.fromEntries(localDateKeyFormatter.formatToParts(value).map(({type, value}) => [type, value]));
+  return [parts.year, parts.month, parts.day].join("-");
+}
+
+function CompetitionDay({ value }: { value: string }) {
+  return <time dateTime={value}>{dayFormatter.format(new Date(value + "T00:00:00Z"))}</time>;
+}
 
 function normalizeSearch(value: string) {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
@@ -27,6 +51,9 @@ function CompetitionDate({ value }: { value: string | null }) {
 
 export function CompetitionsIndex() {
   const [competitions, setCompetitions] = useState<Competition[]>([]);
+  const [covers, setCovers] = useState<Map<string, { path: string; title: string }>>(new Map());
+  const browserClient = createSupabaseBrowserClient();
+  const coverUrls = useContentImageUrls(browserClient, "gallery", [...covers.values()].map(({ path }) => path));
   const [query, setQuery] = useState("");
   const [organization, setOrganization] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -56,7 +83,27 @@ export function CompetitionsIndex() {
           .order("event_name");
 
         if (error) throw error;
-        if (active) setCompetitions(data ?? []);
+        if (active) setCompetitions([...(data ?? [])].sort((a,b) => eventDateKey(b).localeCompare(eventDateKey(a)) || a.event_name.localeCompare(b.event_name, "pt-BR")));
+
+        // Album fetching is optional. A missing cover cannot hide competition results,
+        // and signed-in editors see only explicitly published albums and public artwork.
+        try {
+          const ids = (data ?? []).map(({ id }) => id);
+          if (!ids.length) return;
+          const { data: albums } = await supabase.from("galleries")
+            .select("competition_id, cover_path, title")
+            .eq("is_published", true)
+            .in("competition_id", ids)
+            .order("created_at", { ascending: false });
+          const next = new Map<string, { path: string; title: string }>();
+          for (const album of albums ?? []) {
+            if (!album.competition_id || !album.cover_path || next.has(album.competition_id)) continue;
+            next.set(album.competition_id, { path: album.cover_path, title: album.title });
+          }
+          if (active) setCovers(next);
+        } catch {
+          if (active) setCovers(new Map());
+        }
       } catch {
         if (active) setLoadError("Não foi possível carregar as competições agora. Tente novamente.");
       } finally {
@@ -155,18 +202,32 @@ export function CompetitionsIndex() {
                 ? competition.awards.filter((award): award is string => typeof award === "string" && award.trim().length > 0)
                 : [];
 
+              const cover = covers.get(competition.id);
+              const coverUrl = cover ? coverUrls.get(cover.path) : null;
+              const day = dayDetails(competition.report);
+
               return (
                 <article className="glass-panel min-w-0 break-words rounded-3xl p-6 sm:p-8" key={competition.id}>
                   {competition.organization ? <p className="text-xs font-bold uppercase tracking-[0.15em] text-acrux-cyan-bright">{competition.organization}</p> : null}
                   <h2 className="mt-3 text-2xl font-bold tracking-[-0.03em] text-white">{competition.event_name}</h2>
+                  {cover && coverUrl ? (
+                    <figure className="mt-5">
+                      <ContentMediaImage alt={cover.title} className="aspect-video w-full rounded-xl border border-white/12 bg-black/20 object-contain" sizes="(min-width: 1024px) 45vw, 90vw" src={coverUrl} />
+                      <figcaption className="mt-2 text-xs text-acrux-muted">{cover.title}</figcaption>
+                    </figure>
+                  ) : null}
                   <dl className="mt-5 space-y-4 text-sm leading-6">
                     {competition.location ? <div><dt className="font-bold text-white">Local</dt><dd className="text-acrux-muted">{competition.location}</dd></div> : null}
-                    {competition.starts_at || competition.ends_at ? (
+                    {day.start ? (
+                      <div><dt className="font-bold text-white">Datas</dt><dd className="text-acrux-muted">
+                        <CompetitionDay value={day.start} />{day.end && day.end !== day.start ? <> a <CompetitionDay value={day.end} /></> : null}
+                      </dd></div>
+                    ) : competition.starts_at || competition.ends_at ? (
                       <div>
-                        <dt className="font-bold text-white">Datas <span className="font-normal text-acrux-muted">· horário de Brasília</span></dt>
+                        <dt className="font-bold text-white">Datas</dt>
                         <dd className="text-acrux-muted">
                           {competition.starts_at ? <p>Início: <CompetitionDate value={competition.starts_at} /></p> : null}
-                          {competition.ends_at ? <p>Encerramento: <CompetitionDate value={competition.ends_at} /></p> : null}
+                          {competition.ends_at && competition.ends_at !== competition.starts_at ? <p>Encerramento: <CompetitionDate value={competition.ends_at} /></p> : null}
                         </dd>
                       </div>
                     ) : null}
@@ -180,10 +241,10 @@ export function CompetitionsIndex() {
                       </ul>
                     </div>
                   ) : null}
-                  {competition.report ? (
+                  {day.report ? (
                     <details className="mt-6 border-t border-white/10 pt-5">
                       <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-acrux-cyan-bright">Relato da participação</summary>
-                      <div className="mt-4 whitespace-pre-wrap text-sm leading-7 text-acrux-muted">{competition.report}</div>
+                      <div className="mt-4 whitespace-pre-wrap text-sm leading-7 text-acrux-muted">{day.report}</div>
                     </details>
                   ) : null}
                 </article>
