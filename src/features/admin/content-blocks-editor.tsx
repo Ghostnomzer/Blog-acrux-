@@ -25,7 +25,7 @@ function PhotoPreview({ block, bucket }: { block: Extract<DraftContentBlock, { t
 
 interface Props {
   blocks: DraftContentBlock[];
-  bucket: "blog" | "projects";
+  bucket: "blog" | "competitions" | "projects";
   heading: string;
   photosLabel: string;
   cover?: { id: string | null; onSelect: (id: string) => void };

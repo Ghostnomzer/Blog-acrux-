@@ -1,7 +1,8 @@
 "use client";
 
 import type { FormEvent } from "react";
-import { editableAwards, type CompetitionDraft, type SeasonOption } from "@/features/admin/competition-form-model";
+import { ContentBlocksEditor } from "@/features/admin/content-blocks-editor";
+import { editableAwards, hasUnchangedCompetitionDates, type CompetitionDraft, type SeasonOption } from "@/features/admin/competition-form-model";
 
 interface CompetitionFormProps {
   draft: CompetitionDraft;
@@ -39,10 +40,28 @@ export function CompetitionForm({ draft, seasons, disabled, readOnly, error, fee
           <label className="grid min-w-0 gap-2 text-sm font-bold" htmlFor="competition-end">Término<input aria-describedby="competition-timezone" className="admin-input min-w-0" id="competition-end" min={draft.startsAt || undefined} onChange={(event) => update("endsAt", event.target.value)} type="datetime-local" value={draft.endsAt} /></label>
         </div>
         <p className="-mt-2 text-xs leading-5 text-acrux-muted" id="competition-timezone">Horários no fuso do seu dispositivo{timeZone ? `: ${timeZone}` : ""}. As datas são opcionais.</p>
+        {draft.reportDateHeader && hasUnchangedCompetitionDates(draft) ? (
+          <p className="-mt-2 text-xs leading-5 text-acrux-muted">
+            Datas registradas no evento · {draft.reportDateHeader.slice("Datas do evento: ".length)}
+          </p>
+        ) : null}
         <label className="grid min-w-0 gap-2 text-sm font-bold" htmlFor="competition-location">Local<input className="admin-input" id="competition-location" onChange={(event) => update("location", event.target.value)} value={draft.location} /></label>
         <label className="grid min-w-0 gap-2 text-sm font-bold" htmlFor="competition-result">Resultado<input className="admin-input" id="competition-result" onChange={(event) => update("result", event.target.value)} placeholder="Preencha somente quando confirmado" value={draft.result} /></label>
         <label className="grid min-w-0 gap-2 text-sm font-bold" htmlFor="competition-awards">Premiações<textarea aria-describedby="competition-awards-help" className="admin-input min-h-28 resize-y" disabled={!editableAwards(draft.originalAwards)} id="competition-awards" onChange={(event) => update("awardsText", event.target.value)} value={draft.awardsText} /><span className="font-normal text-acrux-muted" id="competition-awards-help">{editableAwards(draft.originalAwards) ? "Uma premiação por linha. Deixe vazio se não houver." : "As premiações atuais serão preservadas ao salvar este evento."}</span></label>
-        <label className="grid min-w-0 gap-2 text-sm font-bold" htmlFor="competition-report">Relato da participação<textarea className="admin-input min-h-44 resize-y" id="competition-report" onChange={(event) => update("report", event.target.value)} value={draft.report} /></label>
+        <ContentBlocksEditor
+          key={draft.id ?? "new"}
+          blocks={draft.blocks}
+          bucket="competitions"
+          cover={{ id: draft.coverBlockId, onSelect: (id) => update("coverBlockId", id) }}
+          heading="Relato da participação"
+          photosLabel="Fotos da competição"
+          readOnly={readOnly || disabled}
+          onChange={(blocks) => onChange({
+            ...draft,
+            blocks,
+            coverBlockId: blocks.some((block) => block.id === draft.coverBlockId) ? draft.coverBlockId : null,
+          })}
+        />
         <label className="flex min-h-12 items-center gap-3 rounded-xl border border-white/12 bg-acrux-navy/45 px-4 py-3 text-sm font-bold"><input className="size-5 shrink-0 accent-cyan-300" checked={draft.isPublished} onChange={(event) => update("isPublished", event.target.checked)} type="checkbox" />Publicar no site</label>
         <p className="-mt-2 text-xs leading-5 text-acrux-muted">Desmarcado: rascunho visível apenas à equipe autorizada. Marcar e salvar torna os dados do evento públicos.</p>
       </fieldset>

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { getCompetitionContent } from "../src/features/competitions/competition-content.ts";
 import { competitionError, competitionToDraft, emptyCompetitionDraft, localDateTime, parseCompetitionDraft } from "../src/features/admin/competition-form-model.ts";
 
 function draft(overrides = {}) {
@@ -10,7 +11,7 @@ function row(overrides = {}) {
   return {
     id: "competition-test", event_name: "Evento de teste", slug: "evento-de-teste",
     organization: "FTC", season_id: null, starts_at: null, ends_at: null,
-    location: null, result: null, awards: [], report: null, is_published: false,
+    location: null, result: null, awards: [], report: null, content_blocks: null, cover_path: null, is_published: false,
     created_at: "2026-09-19T12:00:00Z", updated_at: "2026-09-19T12:00:00Z", ...overrides,
   };
 }
@@ -84,3 +85,35 @@ test("database validation and RLS errors have actionable messages", () => {
   assert.equal(competitionError(new Error("private details"), "Falha ao salvar"), "Falha ao salvar");
 });
 
+
+test("keeps legacy report dates when saving other fields", () => {
+  const header = "Datas do evento: 2026-09-18 a 2026-09-19";
+  const record = row({ report: header + "\n\nRelato antigo" });
+  const draft = competitionToDraft(record);
+  assert.equal(draft.reportDateHeader, header);
+  assert.equal(draft.blocks[0].text, "Relato antigo");
+  const result = parseCompetitionDraft(draft);
+  assert.equal(result.payload.report, record.report);
+  assert.deepEqual(getCompetitionContent(record), [{ type: "text", text: "Relato antigo" }]);
+  draft.startsAt = "2026-09-20T09:00";
+  assert.equal(parseCompetitionDraft(draft).payload.report, "Relato antigo");
+});
+
+test("preserves the mixed report, alternative text and selected cover", () => {
+  const content = [
+    { type: "text", text: "Primeiro" },
+    { type: "image", path: "private/competitions/reports/robo.png", alt: "Robô na arena" },
+    { type: "text", text: "Segundo" },
+  ];
+  const record = row({ report: "Primeiro\n\nSegundo", content_blocks: content, cover_path: content[1].path });
+  const draft = competitionToDraft(record);
+  assert.equal(draft.coverBlockId, draft.blocks[1].id);
+  const result = parseCompetitionDraft(draft);
+  assert.equal(result.payload.cover_path, content[1].path);
+  assert.equal(result.payload.report, "Primeiro\n\nSegundo");
+  assert.deepEqual(result.payload.content_blocks, content);
+  assert.deepEqual(getCompetitionContent(result.payload), content);
+  assert.deepEqual(getCompetitionContent({ ...record, content_blocks: [
+    ...content, { type: "image", path: "private/blog/posts/other.png", alt: "" },
+  ] }), content);
+});
