@@ -47,6 +47,12 @@ function CompetitionDate({ value }: { value: string | null }) {
   return <time dateTime={date.toISOString()}>{dateFormatter.format(date)}</time>;
 }
 
+function awardNames(competition: Competition) {
+  return Array.isArray(competition.awards)
+    ? competition.awards.filter((award): award is string => typeof award === "string" && award.trim().length > 0)
+    : [];
+}
+
 export function CompetitionsIndex() {
   const [competitions, setCompetitions] = useState<CompetitionWithReport[]>([]);
   const [covers, setCovers] = useState<Map<string, { path: string; title: string }>>(new Map());
@@ -55,6 +61,20 @@ export function CompetitionsIndex() {
   const reportUrls = useContentImageUrls(browserClient, "competitions", competitions.flatMap(({ blocks }) =>
     blocks.flatMap((block) => block.type === "image" ? [block.path] : [])));
   const [query, setQuery] = useState("");
+  const [awardsOnly, setAwardsOnly] = useState(false);
+  useEffect(() => {
+    const readMode = () => setAwardsOnly(window.location.hash === "#premiacoes");
+    readMode();
+    window.addEventListener("hashchange", readMode);
+    return () => window.removeEventListener("hashchange", readMode);
+  }, []);
+
+  function changeMode(value: boolean) {
+    setAwardsOnly(value);
+    if (value) window.history.replaceState(null, "", "#premiacoes");
+    else if (window.location.hash === "#premiacoes")
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  }
   const [organization, setOrganization] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -125,13 +145,15 @@ export function CompetitionsIndex() {
   const filteredCompetitions = useMemo(() => {
     const normalizedQuery = normalizeSearch(query.trim());
     return competitions.filter((competition) => {
+      if (awardsOnly && awardNames(competition).length === 0) return false;
       if (organization !== null && competition.organization !== organization) return false;
       const searchable = normalizeSearch([
         competition.event_name, competition.organization, competition.location, competition.result,
+        ...awardNames(competition),
       ].join(" "));
       return !normalizedQuery || searchable.includes(normalizedQuery);
     });
-  }, [competitions, organization, query]);
+  }, [awardsOnly, competitions, organization, query]);
 
   return (
     <main className="section pt-34">
@@ -142,12 +164,27 @@ export function CompetitionsIndex() {
 
         {!isLoading && !loadError && competitions.length > 0 ? (
           <section aria-label="Busca e filtros de competições" className="glass-panel mt-10 rounded-3xl p-5 sm:p-7">
+            <div aria-label="Tipo de visualização" className="mb-5 flex flex-wrap gap-2" role="group">
+              {[[false, "Histórico"], [true, "Premiações"]].map(([value, label]) => (
+                <button
+                  aria-pressed={awardsOnly === value}
+                  className={awardsOnly === value
+                    ? "min-h-11 rounded-full border border-amber-200/45 bg-amber-200/15 px-5 text-sm font-bold text-acrux-yellow"
+                    : "min-h-11 rounded-full border border-white/16 px-5 text-sm font-bold text-acrux-muted hover:text-white"}
+                  key={String(label)}
+                  onClick={() => changeMode(Boolean(value))}
+                  type="button"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <label className="block text-sm font-bold text-white" htmlFor="competition-search">Pesquisar competições</label>
             <input
               className="admin-input mt-3"
               id="competition-search"
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Buscar por evento, local ou resultado"
+              placeholder="Buscar por evento, local ou prêmio"
               type="search"
               value={query}
             />
@@ -171,7 +208,7 @@ export function CompetitionsIndex() {
 
         <div aria-live="polite" aria-atomic="true" className="mt-8 text-sm text-acrux-muted" role="status">
           {isLoading ? "Carregando competições…" : !loadError && competitions.length > 0
-            ? `${filteredCompetitions.length} ${filteredCompetitions.length === 1 ? "competição encontrada" : "competições encontradas"}.`
+            ? `${filteredCompetitions.length} ${awardsOnly ? (filteredCompetitions.length === 1 ? "evento premiado" : "eventos premiados") : (filteredCompetitions.length === 1 ? "competição encontrada" : "competições encontradas")}.`
             : null}
         </div>
 
@@ -197,12 +234,16 @@ export function CompetitionsIndex() {
           </div>
         ) : null}
 
+        {awardsOnly && !isLoading && !loadError && filteredCompetitions.length > 0 ? (
+          <div className="mt-5">
+            <h2 className="text-3xl font-bold text-white">Premiações da Acrux</h2>
+            <p className="mt-2 text-sm leading-6 text-acrux-muted">Prêmios e colocações confirmados, agrupados por evento.</p>
+          </div>
+        ) : null}
         {!isLoading && !loadError && filteredCompetitions.length > 0 ? (
           <section aria-label="Participações publicadas" className="mt-6 grid items-start gap-6 lg:grid-cols-2">
             {filteredCompetitions.map((competition) => {
-              const awards = Array.isArray(competition.awards)
-                ? competition.awards.filter((award): award is string => typeof award === "string" && award.trim().length > 0)
-                : [];
+              const awards = awardNames(competition);
 
               const cover = covers.get(competition.id);
               const coverUrl = cover ? coverUrls.get(cover.path) : null;
@@ -222,6 +263,19 @@ export function CompetitionsIndex() {
                       <figcaption className="mt-2 text-xs text-acrux-muted">{cover.title}</figcaption>
                     </figure>
                   ) : null}
+                  {awards.length > 0 ? (
+                    <div className="mt-5 rounded-2xl border border-amber-200/24 bg-amber-200/7 p-4">
+                      <h3 className="text-xs font-bold uppercase tracking-[0.10em] text-acrux-yellow">Premiações</h3>
+                      <ul className="mt-2 grid gap-2 text-base font-semibold leading-6 text-white">
+                        {awards.map((award, index) => (
+                          <li className="flex min-w-0 gap-2" key={`${index}-${award}`}>
+                            <span aria-hidden="true" className="text-acrux-yellow">◆</span>
+                            <span className="min-w-0 break-words">{award}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
                   <dl className="mt-5 space-y-4 text-sm leading-6">
                     {competition.location ? <div><dt className="font-bold text-white">Local</dt><dd className="text-acrux-muted">{competition.location}</dd></div> : null}
                     {day.start ? (
@@ -239,14 +293,6 @@ export function CompetitionsIndex() {
                     ) : null}
                     {competition.result ? <div><dt className="font-bold text-white">Resultado</dt><dd className="whitespace-pre-wrap text-acrux-muted">{competition.result}</dd></div> : null}
                   </dl>
-                  {awards.length > 0 ? (
-                    <div className="mt-6 border-t border-white/10 pt-5">
-                      <h3 className="text-sm font-bold text-white">Premiações</h3>
-                      <ul className="mt-3 list-inside list-disc space-y-2 text-sm leading-6 text-acrux-muted marker:text-acrux-yellow">
-                        {awards.map((award, index) => <li key={`${index}-${award}`}>{award}</li>)}
-                      </ul>
-                    </div>
-                  ) : null}
                   {competition.blocks.length ? (
                     <details className="mt-6 border-t border-white/10 pt-5">
                       <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-acrux-cyan-bright">Relato da participação</summary>
