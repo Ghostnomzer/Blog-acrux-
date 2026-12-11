@@ -4,11 +4,14 @@ import { useEffect, useMemo, useState } from "react";
 
 import { ArrowLink } from "@/components/ui/arrow-link";
 import { ContentMediaImage } from "@/components/ui/content-media-image";
+import { getCompetitionContent, splitCompetitionReport } from "@/features/competitions/competition-content";
 import { useContentImageUrls } from "@/lib/supabase/use-content-image-url";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { Database } from "@/types/database";
 
 type Competition = Database["public"]["Tables"]["competitions"]["Row"];
+type CompetitionWithReport = Competition & { blocks: ReturnType<typeof getCompetitionContent> };
+const photoSizes = "(min-width: 1024px) 45vw, 90vw";
 
 const dateFormatter = new Intl.DateTimeFormat("pt-BR", {
   dateStyle: "long",
@@ -19,13 +22,8 @@ const dateFormatter = new Intl.DateTimeFormat("pt-BR", {
 const dayFormatter = new Intl.DateTimeFormat("pt-BR", { dateStyle: "long", timeZone: "UTC" });
 const localDateKeyFormatter = new Intl.DateTimeFormat("en-CA", { dateStyle: "short", timeZone: "America/Sao_Paulo" });
 
-function dayDetails(report?: string | null) {
-  const match = report?.match(/^Datas do evento: (\d{4}-\d{2}-\d{2})(?: a (\d{4}-\d{2}-\d{2}))?\s*(?:\r?\n|$)/);
-  return { start: match?.[1], end: match?.[2], report: match && report ? report.slice(match[0].length) : report };
-}
-
 function eventDateKey(competition: Competition) {
-  const day = dayDetails(competition.report).start;
+  const day = splitCompetitionReport(competition.report).start;
   if (day) return day;
   if (!competition.starts_at) return "";
   const value = new Date(competition.starts_at);
@@ -50,10 +48,12 @@ function CompetitionDate({ value }: { value: string | null }) {
 }
 
 export function CompetitionsIndex() {
-  const [competitions, setCompetitions] = useState<Competition[]>([]);
+  const [competitions, setCompetitions] = useState<CompetitionWithReport[]>([]);
   const [covers, setCovers] = useState<Map<string, { path: string; title: string }>>(new Map());
   const browserClient = createSupabaseBrowserClient();
   const coverUrls = useContentImageUrls(browserClient, "gallery", [...covers.values()].map(({ path }) => path));
+  const reportUrls = useContentImageUrls(browserClient, "competitions", competitions.flatMap(({ blocks }) =>
+    blocks.flatMap((block) => block.type === "image" ? [block.path] : [])));
   const [query, setQuery] = useState("");
   const [organization, setOrganization] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -83,7 +83,9 @@ export function CompetitionsIndex() {
           .order("event_name");
 
         if (error) throw error;
-        if (active) setCompetitions([...(data ?? [])].sort((a,b) => eventDateKey(b).localeCompare(eventDateKey(a)) || a.event_name.localeCompare(b.event_name, "pt-BR")));
+        const competitions = (data ?? []).map((row) => ({ ...row, blocks: getCompetitionContent(row) }));
+        competitions.sort((a, b) => eventDateKey(b).localeCompare(eventDateKey(a)) || a.event_name.localeCompare(b.event_name, "pt-BR"));
+        if (active) setCompetitions(competitions);
 
         // Album fetching is optional. A missing cover cannot hide competition results,
         // and signed-in editors see only explicitly published albums and public artwork.
@@ -204,15 +206,19 @@ export function CompetitionsIndex() {
 
               const cover = covers.get(competition.id);
               const coverUrl = cover ? coverUrls.get(cover.path) : null;
-              const day = dayDetails(competition.report);
+              const day = splitCompetitionReport(competition.report);
+              const selectedCover = competition.blocks.find((block) => block.type === "image" && block.path === competition.cover_path);
+              const photoCoverUrl = selectedCover?.type === "image" ? reportUrls.get(selectedCover.path) : null;
 
               return (
-                <article className="glass-panel min-w-0 break-words rounded-3xl p-6 sm:p-8" key={competition.id}>
+                <article className="glass-panel group/competition min-w-0 break-words rounded-3xl p-6 sm:p-8" key={competition.id}>
                   {competition.organization ? <p className="text-xs font-bold uppercase tracking-[0.15em] text-acrux-cyan-bright">{competition.organization}</p> : null}
                   <h2 className="mt-3 text-2xl font-bold tracking-[-0.03em] text-white">{competition.event_name}</h2>
-                  {cover && coverUrl ? (
+                  {photoCoverUrl && selectedCover?.type === "image" ? (
+                    <ContentMediaImage alt={selectedCover.alt} className="mt-5 aspect-video w-full rounded-xl border border-white/12 bg-black/20 object-contain group-has-[details[open]]/competition:hidden" sizes={photoSizes} src={photoCoverUrl} />
+                  ) : cover && coverUrl ? (
                     <figure className="mt-5">
-                      <ContentMediaImage alt={cover.title} className="aspect-video w-full rounded-xl border border-white/12 bg-black/20 object-contain" sizes="(min-width: 1024px) 45vw, 90vw" src={coverUrl} />
+                      <ContentMediaImage alt={cover.title} className="aspect-video w-full rounded-xl border border-white/12 bg-black/20 object-contain" sizes={photoSizes} src={coverUrl} />
                       <figcaption className="mt-2 text-xs text-acrux-muted">{cover.title}</figcaption>
                     </figure>
                   ) : null}
@@ -241,10 +247,18 @@ export function CompetitionsIndex() {
                       </ul>
                     </div>
                   ) : null}
-                  {day.report ? (
+                  {competition.blocks.length ? (
                     <details className="mt-6 border-t border-white/10 pt-5">
                       <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-acrux-cyan-bright">Relato da participação</summary>
-                      <div className="mt-4 whitespace-pre-wrap text-sm leading-7 text-acrux-muted">{day.report}</div>
+                      <div className="mt-4 grid min-w-0 gap-4">
+                        {competition.blocks.map((block, index) => {
+                          if (block.type === "text") {
+                            return <div className="whitespace-pre-wrap text-sm leading-7 text-acrux-muted [overflow-wrap:anywhere]" key={index}>{block.text}</div>;
+                          }
+                          const url = reportUrls.get(block.path);
+                          return url ? <ContentMediaImage alt={block.alt} className="max-h-[65svh] w-full rounded-xl border border-white/12 bg-black/20 object-contain" key={index} sizes={photoSizes} src={url} /> : null;
+                        })}
+                      </div>
                     </details>
                   ) : null}
                 </article>

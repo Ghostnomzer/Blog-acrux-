@@ -67,9 +67,9 @@ export interface Database {
         Relationships: EmptyRelationships;
       };
       competitions: {
-        Row: { id: string; season_id: string | null; slug: string; organization: string | null; event_name: string; starts_at: string | null; ends_at: string | null; location: string | null; result: string | null; awards: Json; report: string | null; is_published: boolean; created_at: string; updated_at: string };
-        Insert: { id?: string; season_id?: string | null; slug: string; organization?: string | null; event_name: string; starts_at?: string | null; ends_at?: string | null; location?: string | null; result?: string | null; awards?: Json; report?: string | null; is_published?: boolean };
-        Update: { season_id?: string | null; slug?: string; organization?: string | null; event_name?: string; starts_at?: string | null; ends_at?: string | null; location?: string | null; result?: string | null; awards?: Json; report?: string | null; is_published?: boolean };
+        Row: { id: string; season_id: string | null; slug: string; organization: string | null; event_name: string; starts_at: string | null; ends_at: string | null; location: string | null; result: string | null; awards: Json; report: string | null; content_blocks: Json | null; cover_path: string | null; is_published: boolean; created_at: string; updated_at: string };
+        Insert: { id?: string; season_id?: string | null; slug: string; organization?: string | null; event_name: string; starts_at?: string | null; ends_at?: string | null; location?: string | null; result?: string | null; awards?: Json; report?: string | null; content_blocks?: Json | null; cover_path?: string | null; is_published?: boolean };
+        Update: { season_id?: string | null; slug?: string; organization?: string | null; event_name?: string; starts_at?: string | null; ends_at?: string | null; location?: string | null; result?: string | null; awards?: Json; report?: string | null; content_blocks?: Json | null; cover_path?: string | null; is_published?: boolean };
         Relationships: EmptyRelationships;
       };
       robots: {

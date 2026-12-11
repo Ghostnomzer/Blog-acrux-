@@ -12,7 +12,7 @@ const imageMimeTypes = new Map([
 export const contentMediaBucket = "content-media";
 export const signedMediaLifetime = 600;
 
-export type ContentBucket = "avatars" | "blog" | "gallery" | "robots" | "projects" | "sponsors";
+export type ContentBucket = "avatars" | "blog" | "competitions" | "gallery" | "robots" | "projects" | "sponsors";
 
 export function validateImageFile(file: File) {
   const extension = file.name.split(".").pop()?.toLocaleLowerCase("pt-BR") ?? "";

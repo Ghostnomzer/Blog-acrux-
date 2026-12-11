@@ -9,9 +9,10 @@ import { useAdminDraftProtection } from "@/components/admin/admin-draft-protecti
 import { useAdminConfirm } from "@/components/admin/admin-confirmation-provider";
 import { CompetitionForm } from "@/features/admin/competition-form";
 import { CompetitionRelations } from "@/features/admin/competition-relations";
-import { competitionError, competitionToDraft, emptyCompetitionDraft, parseCompetitionDraft, type CompetitionDraft, type CompetitionRow, type SeasonOption } from "@/features/admin/competition-form-model";
+import { competitionError, competitionReportPayload, competitionToDraft, emptyCompetitionDraft, parseCompetitionDraft, type CompetitionDraft, type CompetitionRow, type SeasonOption } from "@/features/admin/competition-form-model";
 import { slugify } from "@/lib/content/slug";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { uploadPublicImage } from "@/lib/supabase/storage";
 import { focusAdminEditor } from "@/utils/focus-admin-editor";
 
 export function CompetitionsManager({ session }: { session: AdminSession }) {
@@ -106,9 +107,19 @@ export function CompetitionsManager({ session }: { session: AdminSession }) {
     try {
       const client = createSupabaseBrowserClient();
       if (!client) throw new Error("Supabase indisponível");
+      const blocks = [...draft.blocks];
+      for (const [index, block] of blocks.entries()) {
+        if (block.type !== "image" || !block.file) continue;
+        const path = await uploadPublicImage(client, "competitions", "reports", block.file);
+        if (!active.current) return;
+        blocks[index] = { id: block.id, type: "image", path, alt: block.alt };
+        const uploadedBlocks = [...blocks];
+        setDraft((current) => ({ ...current, blocks: uploadedBlocks }));
+      }
+      const payload = { ...parsed.payload, ...competitionReportPayload({ ...draft, blocks }) };
       const result = draft.id
-        ? await client.from("competitions").update(parsed.payload).eq("id", draft.id).eq("updated_at", version ?? "").select().single()
-        : await client.from("competitions").insert(parsed.payload).select().single();
+        ? await client.from("competitions").update(payload).eq("id", draft.id).eq("updated_at", version ?? "").select().single()
+        : await client.from("competitions").insert(payload).select().single();
       if (result.error || !result.data) throw result.error;
       if (!active.current) return;
       const next = competitionToDraft(result.data);
